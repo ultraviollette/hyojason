@@ -569,7 +569,9 @@ CLOSE_MSG = "이어서 보내 주신 것까지 같이 볼게요."
 RESET_DROP_MSG = "앞에 보내 주신 건 접어 두고 처음부터 할게요."
 BRIDGE_NOTE = ("[브릿지 안내: 직전 당신의 답은 사용자에게 전달되지 않았다. 사용자는 그 답을 보지 못한 채 "
                "아래 메시지를 보냈다. 아래 메시지까지 반영해 다시 판단하라.]")
-PAYMENT_QUESTION_MARK = "주로 어디서 사세요"        # SKILL 의 결제 질문 문구. 이 답은 보내지 않기 대상에서 뺀다
+# SKILL·MCP(server.PAYMENT_QUESTION)의 결제 질문 문구. 이 답은 보내지 않기 대상에서 뺀다.
+# 2026-11-27 문구 변경: "주로 어디서 사세요(쿠팡, 네이버 등)?" → "쿠팡에서만 사세요, 다른 데서도 사세요? …"
+PAYMENT_QUESTION_MARK = "쿠팡에서만 사세요"
 _ANY_URL = re.compile(r"https?://", re.I)
 _FAKE_NOTE = re.compile(r"\[\s*브릿지\s*안내")
 

@@ -79,12 +79,35 @@ COUPANG_SEARCH_FIRST_NOTE = ("주로 사는 곳에 쿠팡이 있다. 후보를 �
                              "물건인데 맞는 쿠팡 후보가 로켓배송이 아닌 것뿐일 때 한다.")
 
 
+# 쇼핑 방식(사용자 결정, 2026-11-27). 결제 질문에서 사용자가 직접 고른다(profiles.effective_shop_mode).
+# coupang_only: 결제할 수 없는 가게 링크는 쓸모없어 웹 검색을 하지 않는다(쿠팡 후보를 못 낸 답이 50초쯤 빨라진다).
+# coupang_plus: 쿠팡 검색 버튼을 맨 앞에, 그 아래 웹 후보. no_coupang·"": 쿠팡 규칙 없음(지금 흐름 그대로).
+SHOP_MODE_NOTE = ("이번 요청에만 다르게 찾아 달라고 하시면('다른 데서도 찾아줘', '쿠팡에서만 찾아줘') 이번 요청에만 그 방식으로 하고 "
+                  "coupang_search·coupang_search_link 의 shop_mode 에 그 값(coupang_plus / coupang_only)을 넣는다. "
+                  "'앞으로', '항상' 같은 말이 있을 때만 save_client_profile(shop_mode=…) 로 저장한다.")
+COUPANG_ONLY_NOTE = ("쇼핑 방식이 '쿠팡만'이다(shop_mode=coupang_only). 웹 검색을 하지 않는다. coupang_search·coupang_search_link 에 "
+                     "shop_mode='coupang_only' 를 넣고 그 응답의 rules·next_step 을 따른다.")
+COUPANG_ONLY_OFF_NOTE = ("쇼핑 방식이 '쿠팡만'이다(shop_mode=coupang_only). 웹 검색을 하지 않는다. 후보를 드리는 답에서는 "
+                         "make_search_links(정확한 상품명)의 coupang_query 로 \"쿠팡 앱에서는 '<coupang_query>'로 검색해 보세요\" 줄만 드린다. "
+                         "'쿠팡에서는 못 찾았어요'라고 말하지 않는다.")
+COUPANG_PLUS_NOTE = ("쇼핑 방식이 '쿠팡과 다른 가게도'다(shop_mode=coupang_plus). coupang_search·coupang_search_link 에 "
+                     "shop_mode='coupang_plus' 를 넣는다. 쿠팡 상품 후보를 못 내면 쿠팡 검색 버튼을 맨 앞에, 그 아래 웹 후보를 둔다.")
+
+
 def _place_rules(profile: dict[str, Any] | None) -> list[str]:
     rules = []
-    if profiles.has_coupang(profile):
-        rules.append(COUPANG_SEARCH_FIRST_NOTE if coupang_partners.is_enabled() else COUPANG_FIRST_NOTE)
-    if profiles.has_naver(profile):
+    mode = profiles.effective_shop_mode(profile)
+    enabled = coupang_partners.is_enabled()
+    if mode == "coupang_only":
+        rules.append(COUPANG_ONLY_NOTE if enabled else COUPANG_ONLY_OFF_NOTE)
+    elif mode == "coupang_plus":
+        rules.append(COUPANG_SEARCH_FIRST_NOTE if enabled else COUPANG_FIRST_NOTE)
+        if enabled:
+            rules.append(COUPANG_PLUS_NOTE)
+    if mode != "coupang_only" and profiles.has_naver(profile):   # 쿠팡만이면 웹 검색을 하지 않으니 네이버 규칙도 없다
         rules.append(NAVER_FIRST_NOTE)
+    if mode in ("coupang_only", "coupang_plus") and enabled:
+        rules.append(SHOP_MODE_NOTE)
     return rules
 
 
@@ -99,6 +122,8 @@ def _with_place_rules(out: dict[str, Any], profile: dict[str, Any] | None) -> di
     rules = _place_rules(profile)
     if rules:
         out["place_rules"] = rules
+    if profile:
+        out["shop_mode"] = profiles.effective_shop_mode(profile)   # 저장값, 없으면 places 로 판정한 값
     if profile and profile.get("items"):
         out["confirm_note"] = CONFIRM_NOTE
     return out
@@ -108,7 +133,8 @@ def _with_place_rules(out: dict[str, Any], profile: dict[str, Any] | None) -> di
 def resolve_client(channel: str, channel_user_id: str) -> dict[str, Any]:
     """대화 시작 시 가장 먼저 부른다. 채널 + 사용자 ID 로 저장된 프로필을 찾는다.
     channel 은 "kakao", channel_user_id 는 메시지 앞 [channel=kakao user_id=...] 의 user_id 값이다.
-    반환: found, client_id(record_item 에 쓸 값), profile, items_omitted, place_rules(있을 때만).
+    반환: found, client_id(record_item 에 쓸 값), profile, items_omitted, place_rules(있을 때만),
+    shop_mode(coupang_only 쿠팡만 | coupang_plus 쿠팡과 다른 가게도 | no_coupang 쿠팡 안 씀 | "" 아직 안 고름).
     profile.items 는 고르신 것(chosen) 전부 + 찾아 드린 것(found) 최근 10건만 담는다(최신이 앞).
     지난 기록을 확인할 때는 그 item 의 confirm_phrase 를 그대로 쓴다(고르심/같은 물건/비슷한 것 구분이 들어 있다).
     confirm_note 가 있으면 따른다(확인 질문은 바로 그 문장으로 시작한다).
@@ -137,7 +163,7 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
                         dislikes: list[str] | None = None, brands_avoid: list[str] | None = None,
                         price_sensitivity: str = "", notes: list[str] | None = None,
                         payment_places: list[str] | None = None, payment_by: str = "",
-                        payment_place: str = "") -> dict[str, Any]:
+                        payment_place: str = "", shop_mode: str = "") -> dict[str, Any]:
     """프로필을 저장하거나 고친다(같은 사용자면 합친다). 정해진 필드만 받는다. 다른 키는 만들지 않는다.
     channel="kakao", channel_user_id=<[channel=kakao user_id=...] 의 user_id> 는 필수.
     display_name: 부를 호칭(예: 어머니). top_size/bottom_size: 예 "55", "M". shoe_size_mm: 예 "235".
@@ -145,6 +171,8 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
     payment_places: 주로 사는 곳 목록. 여러 곳을 말하면 모두 넣는다(가게마다 20자 이내, 5곳까지, 예: ["쿠팡", "네이버"]).
     새로 말하면 이전 목록을 바꾼다. payment_place 는 옛 한 줄 형식("쿠팡, 네이버")이며 나눠서 넣는다.
     payment_by: "self"(본인) | "family"(다른 가족).
+    shop_mode: 결제 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")의 답. "coupang_only"(쿠팡에서만) |
+    "coupang_plus"(다른 데서도) | "no_coupang"("쿠팡 안 써" 같은 답). 나중에 "앞으로", "항상" 같은 말과 함께 바꾸시면 그때만 바꾼다.
     saved=false 면 저장되지 않은 것이다. 그때는 "기억해 둘게요"라고 말하지 않는다.
     결제 방식은 물어본 적이 있든 없든(asked_on), 사용자가 말하면 언제든 저장한다.
     결제 정보(카드·계좌)와 다른 사람 연락처는 받지 않는다.
@@ -154,7 +182,8 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
             channel, channel_user_id, display_name=display_name, top_size=top_size, bottom_size=bottom_size,
             shoe_size_mm=shoe_size_mm, height_cm=height_cm, body_notes=body_notes, delivery_region=delivery_region,
             likes=likes, dislikes=dislikes, brands_avoid=brands_avoid, price_sensitivity=price_sensitivity,
-            notes=notes, payment_place=payment_place, payment_by=payment_by, payment_places=payment_places)
+            notes=notes, payment_place=payment_place, payment_by=payment_by, payment_places=payment_places,
+            shop_mode=shop_mode)
     except ValueError as e:
         return {"saved": False, "error": str(e)}
     view, _ = profiles.agent_view(profile)
@@ -303,32 +332,70 @@ COUPANG_RULES = [
 # 11/25 23:27~23:59 실사용: 검색 API 가 뭐라도 돌려주면 그걸 후보로 드렸다(해외 구매대행 60,140원, 같은 날 웹 후보 11번가 12,500원).
 # 쿠팡 사이트에는 로켓배송 상품이 있는데 검색 API 에는 안 나왔다. 멀쩡한 후보가 아니면 쿠팡 상품을 억지로 짚지 않고
 # 쿠팡 검색 화면으로 가는 버튼을 드린다(사용자 결정).
-COUPANG_LINK_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 마지막 버튼을 누르면 쿠팡 검색 화면이 열려요."
-COUPANG_LINK_RULES = [
+# 쇼핑 방식별(2026-11-27): coupang_plus(기본)는 쿠팡 검색 버튼이 맨 앞(1번 버튼), coupang_only 는 버튼 하나뿐.
+# 브릿지는 버튼 순서를 바꾸지 않는다(글에 주소가 나온 순서대로 앞 3개). 그래서 링크 줄 순서를 규칙으로 정한다.
+COUPANG_LINK_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요."
+COUPANG_LINK_ONLY_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요."
+_LINK_COMMON = [
     "답의 맨 첫 줄은 disclosure 문장을 글자 그대로 쓴다(이 답에는 link.coupang.com 주소가 있다). 다른 어떤 말보다 앞에 둔다.",
-    f"쿠팡 이야기는 '{COUPANG_LINK_FIRST_LINE}'로 한다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
-    "웹 후보는 최대 2개, 그 뒤에 쿠팡 검색 버튼 1개. 버튼은 모두 합쳐 3개까지다.",
-    "쿠팡 검색 링크 줄은 링크 줄 맨 마지막에 번호 없이 '쿠팡 검색: url' 로 쓴다. url 은 글자 하나 바꾸지 않는다. "
-    "이 버튼에는 가격·상품명을 붙이지 않는다(카카오에서 '쿠팡에서 찾아보기' 버튼이 된다).",
+    "이 버튼에는 가격·상품명을 붙이지 않는다. url 은 글자 하나 바꾸지 않는다(카카오에서 '쿠팡에서 찾아보기' 버튼이 된다).",
     "쿠팡 검색 버튼만 드린 답에서는 쿠팡을 record_item 으로 기록하지 않는다. check_candidates 도 부르지 않는다.",
+]
+COUPANG_LINK_RULES = [
+    _LINK_COMMON[0],
+    f"쿠팡 이야기는 '{COUPANG_LINK_FIRST_LINE}'로 한다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    "쿠팡 검색 링크 줄은 링크 줄 맨 앞에 번호 없이 '쿠팡 검색: url' 로 쓴다(1번 버튼이 된다). 그 아래에 웹 후보 링크 줄을 둔다.",
+    "웹 후보는 최대 2개. 버튼은 쿠팡 검색 버튼과 합쳐 3개까지다.",
+    *_LINK_COMMON[1:],
+]
+COUPANG_LINK_ONLY_RULES = [
+    _LINK_COMMON[0],
+    f"쿠팡 이야기는 '{COUPANG_LINK_ONLY_FIRST_LINE}'로 한다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    "쇼핑 방식이 '쿠팡만'이라 웹 검색을 하지 않는다. 버튼은 이 쿠팡 검색 버튼 하나다. 링크 줄은 번호 없이 '쿠팡 검색: url' 한 줄.",
+    *_LINK_COMMON[1:],
 ]
 COUPANG_LINK_UNAVAILABLE_NEXT = ("쿠팡 검색 버튼은 지금 만들 수 없다. 버튼 없이 넘어가고, 이 일은 사용자에게 말하지 않는다. "
                                  "쿠팡 링크가 없으면 대가성 문구도 넣지 않는다.")
+# coupang_only 에서 쓸 수 없을 때(사용자 결정 ②): 웹 검색 없이 쿠팡 앱 검색어 줄만
+COUPANG_ONLY_FALLBACK = ("웹 검색은 하지 않는다(쇼핑 방식이 '쿠팡만'). make_search_links(브랜드 + 사용자가 말한 특징)를 불러 "
+                         "\"쿠팡 앱에서는 '<coupang_query>'로 검색해 보세요\" 줄만 드린다. 쓸 수 없다는 말은 사용자에게 하지 않고, "
+                         "쿠팡 링크가 없으니 대가성 문구도 넣지 않는다.")
+COUPANG_LINK_ONLY_UNAVAILABLE_NEXT = ("쿠팡 검색 버튼은 지금 만들 수 없다. " + COUPANG_ONLY_FALLBACK +
+                                      " 답은 '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요.'로 시작한다.")
 # 다시 찾기(attempt 1·2 에서 없음) / 세 번 다 없음. 채움 결과(검색 결과 없음)도 empty 로 온다.
 COUPANG_RETRY_NEXT = ("쿠팡에서 맞는 상품을 아직 못 찾았다. 아직 웹 검색으로 가지 않고 사용자에게도 말하지 않는다. "
                       "사이에 다른 도구를 부르지 않고 바로 검색어를 다음 단계로 바꿔 coupang_search 를 attempt={next} 로 다시 부른다. " + COUPANG_QUERY_ORDER)
 COUPANG_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
-                     "먼저 coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, 용량·색·유통 관련 말 제외)를 한 번 부르고, "
-                     "그다음 웹 검색(SKILL 3-b)으로 찾는다(시간이 모자라도 쿠팡 검색 버튼은 남도록). status=ok 면 그 응답의 rules 대로 답한다(첫 줄 대가성 문구, '" + COUPANG_LINK_FIRST_LINE + "', "
-                     "웹 후보 최대 2개, 쿠팡 검색 버튼은 마지막). unavailable 이면 버튼 없이 답을 '쿠팡에서는 제가 찾는 방법으로는 "
-                     "못 찾았어요'로 시작하고 대가성 문구는 넣지 않는다. 쿠팡 검색어 줄은 드리지 않는다.")
+                     "먼저 coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, 용량·색·유통 관련 말 제외, shop_mode='coupang_plus')를 "
+                     "한 번 부르고, 그다음 웹 검색(SKILL 3-b)으로 찾는다(시간이 모자라도 쿠팡 검색 버튼은 남도록). status=ok 면 그 응답의 "
+                     "rules 대로 답한다(첫 줄 대가성 문구, '" + COUPANG_LINK_FIRST_LINE + "', 쿠팡 검색 버튼이 맨 앞, 웹 후보 최대 2개). "
+                     "unavailable 이면 버튼 없이 답을 '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'로 시작하고 대가성 문구는 넣지 않는다. "
+                     "쿠팡 검색어 줄은 드리지 않는다.")
+COUPANG_ONLY_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
+                          "쇼핑 방식이 '쿠팡만'이라 웹 검색은 하지 않는다. coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, "
+                          "용량·색·유통 관련 말 제외, shop_mode='coupang_only')를 한 번 부르고, status=ok 면 그 응답의 rules 대로 답한다"
+                          "(첫 줄 대가성 문구, '" + COUPANG_LINK_ONLY_FIRST_LINE + "', 버튼은 쿠팡 검색 하나). unavailable 이면 그 응답의 next_step 을 따른다.")
+# 쿠팡만인 분의 고르는 규칙(사용자 결정 ③, 2026-11-27). 웹 후보가 없어 값으로 견줄 수 없다.
+COUPANG_ONLY_RULES = [
+    "쇼핑 방식이 '쿠팡만'이다(shop_mode=coupang_only). 이 규칙이 위의 웹 검색 규칙보다 먼저다: 웹 검색을 하지 않고, 웹 후보와 견주지 않는다.",
+    "브랜드를 짚어 말한 물건의 맞는 쿠팡 후보가 로켓배송이 아닌 것뿐이면: name 에 해외 판매 표시(Amazon, 직구, 해외, 구매대행, 일본 한정 "
+    "같은 말)가 있는 후보는 빼고(남는 것이 없으면 쿠팡 검색 버튼), 없으면 '판매자와 배송을 들어가서 확인해 주세요'를 붙여 그대로 낸다.",
+    "쿠팡 상품 후보를 하나도 내지 못하면 coupang_search_link(shop_mode='coupang_only')만 부른다. 버튼은 쿠팡 검색 하나다.",
+]
 
 
-def _no_match_next(attempt: int) -> str:
-    return COUPANG_STOP_NEXT if attempt >= MAX_COUPANG_ATTEMPTS else COUPANG_RETRY_NEXT.format(next=attempt + 1)
+def _is_only(shop_mode: str) -> bool:
+    return str(shop_mode or "").strip() == "coupang_only"
+
+
+def _no_match_next(attempt: int, shop_mode: str = "") -> str:
+    if attempt >= MAX_COUPANG_ATTEMPTS:
+        return COUPANG_ONLY_STOP_NEXT if _is_only(shop_mode) else COUPANG_STOP_NEXT
+    return COUPANG_RETRY_NEXT.format(next=attempt + 1)
 # 사용 불가(키·스위치 없음, 한도, 시간 초과, 오류)면 지금 흐름 그대로. 사용자에게는 말하지 않는다.
 COUPANG_UNAVAILABLE_NEXT = ("지금은 쓸 수 없다. 이 일은 사용자에게 말하지 않는다. 지금까지의 흐름 그대로 한다: "
                             + COUPANG_FIRST_NOTE)
+COUPANG_ONLY_UNAVAILABLE_NEXT = "지금은 쓸 수 없다. " + COUPANG_ONLY_FALLBACK
 
 
 def _group_products(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -360,9 +427,11 @@ def _group_products(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-async def coupang_search(keyword: str, attempt: int = 1) -> dict[str, Any]:
+async def coupang_search(keyword: str, attempt: int = 1, shop_mode: str = "") -> dict[str, Any]:
     """쿠팡 파트너스 검색. place_rules 가 coupang_search 를 먼저 부르라고 할 때만 쓴다(주로 사는 곳에 쿠팡이 있는 분).
     한 물건에 최대 3번. attempt 는 이번 물건에서 몇 번째 부르는지(1·2·3).
+    shop_mode: resolve_client 가 준 shop_mode("coupang_only" | "coupang_plus"). 이번 요청에만 다르게 하라고 하시면 그 값.
+    비우면 coupang_plus 로 본다. 쿠팡만이면 웹 검색 없는 규칙이 실린다.
     keyword 순서: ① 브랜드 + 사용자가 말한 특징을 말 그대로(예: '메구리즘 유자향') ② 브랜드를 빼고 종류 + 특징
     ③ 브랜드만. 용량·색·유통 관련 말(정품, 공식, 유통사 이름)은 넣지 않는다.
     반환 status: "ok"(products 있음, disclosure·rules 를 따르고 맞는 것이 없으면 next_if_no_match) |
@@ -376,37 +445,48 @@ async def coupang_search(keyword: str, attempt: int = 1) -> dict[str, Any]:
         attempt = max(int(attempt), 1)
     except (TypeError, ValueError):
         attempt = 1
+    only = _is_only(shop_mode)
+    unavailable_next = COUPANG_ONLY_UNAVAILABLE_NEXT if only else COUPANG_UNAVAILABLE_NEXT
     if attempt > MAX_COUPANG_ATTEMPTS:   # 한 물건에 3번까지. 넘으면 요청하지 않는다
-        return {"status": "empty", "keyword": kw, "attempt": attempt, "products": [], "next_step": COUPANG_STOP_NEXT}
+        return {"status": "empty", "keyword": kw, "attempt": attempt, "products": [],
+                "next_step": _no_match_next(attempt, shop_mode)}
     if not kw:
-        return {"status": "unavailable", "products": [], "next_step": COUPANG_UNAVAILABLE_NEXT}
+        return {"status": "unavailable", "products": [], "next_step": unavailable_next}
     r = await coupang_partners.search(kw)
     if r["status"] == "unavailable":
-        return {"status": "unavailable", "products": [], "next_step": COUPANG_UNAVAILABLE_NEXT}
+        return {"status": "unavailable", "products": [], "next_step": unavailable_next}
     if r["status"] == "empty":
         return {"status": "empty", "keyword": kw, "attempt": attempt, "products": [],
-                "next_step": _no_match_next(attempt)}
+                "next_step": _no_match_next(attempt, shop_mode)}
     return {"status": "ok", "keyword": kw, "attempt": attempt, "products": _group_products(r["rows"]),
-            "disclosure": coupang_partners.DISCLOSURE, "rules": COUPANG_RULES,
-            "next_if_no_match": _no_match_next(attempt)}
+            "disclosure": coupang_partners.DISCLOSURE, "rules": COUPANG_RULES + (COUPANG_ONLY_RULES if only else []),
+            "next_if_no_match": _no_match_next(attempt, shop_mode)}
 
 
 @mcp.tool()
-async def coupang_search_link(keyword: str) -> dict[str, Any]:
+async def coupang_search_link(keyword: str, shop_mode: str = "") -> dict[str, Any]:
     """쿠팡 검색 화면으로 가는 파트너스 주소(쿠팡 검색 버튼). 쿠팡 상품 후보를 하나도 내지 못한 답에서 한 번만 부른다
     (coupang_search 의 rules·next_step 이 알려 준다). keyword 는 브랜드 + 사용자가 말한 특징(용량·색·유통 관련 말 제외).
     반환 status: "ok"(url, disclosure, rules 를 따른다) | "unavailable"(버튼 없이 넘어간다. 사용자에게 말하지 않는다).
-    url 은 글자 하나 바꾸지 않고 링크 줄 맨 마지막에 '쿠팡 검색: url' 로 쓴다. 기록(record_item)하지 않는다."""
+    shop_mode: coupang_search 와 같은 값. "coupang_only" 면 버튼 하나뿐(웹 검색 없음), 그 밖은 쿠팡 검색 버튼이 맨 앞.
+    url 은 글자 하나 바꾸지 않고 '쿠팡 검색: url' 로 쓴다(자리는 rules). 기록(record_item)하지 않는다."""
+    only = _is_only(shop_mode)
     kw = _SPACES.sub(" ", keyword or "").strip()
     r = await coupang_partners.search_link(kw) if kw else {"status": "unavailable"}
     if r["status"] != "ok":
-        return {"status": "unavailable", "next_step": COUPANG_LINK_UNAVAILABLE_NEXT}
-    return {"status": "ok", "url": r["url"], "disclosure": coupang_partners.DISCLOSURE, "rules": COUPANG_LINK_RULES}
+        return {"status": "unavailable",
+                "next_step": COUPANG_LINK_ONLY_UNAVAILABLE_NEXT if only else COUPANG_LINK_UNAVAILABLE_NEXT}
+    return {"status": "ok", "url": r["url"], "disclosure": coupang_partners.DISCLOSURE,
+            "rules": COUPANG_LINK_ONLY_RULES if only else COUPANG_LINK_RULES}
 
 
 _SPACES = re.compile(r"\s+")
-ASK_PAYMENT_NOTE = ("후보와 링크를 모두 담은 그 답의 맨 끝에 결제 방식 질문 한 줄을 붙인다. "
-                    "결제 질문만 있는 답은 쓰지 않는다. 이번 답에서 기록한 후보는 모두 보여 준다.")
+# 쇼핑 방식 질문(사용자 결정, 2026-11-27). 브릿지 PAYMENT_QUESTION_MARK("쿠팡에서만 사세요")와 맞춘다.
+PAYMENT_QUESTION = "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
+ASK_PAYMENT_NOTE = (f"후보와 링크를 모두 담은 그 답의 맨 끝에 '{PAYMENT_QUESTION}' 한 줄을 글자 그대로 붙인다. "
+                    "결제 질문만 있는 답은 쓰지 않는다. 이번 답에서 기록한 후보는 모두 보여 준다. 답을 받으면 "
+                    "save_client_profile 의 shop_mode('쿠팡에서만' → coupang_only, '다른 데서도' → coupang_plus, "
+                    "'쿠팡 안 써' 같은 답 → no_coupang)와 payment_by 로 저장한다.")
 # 쿠팡 검색 링크는 카카오 인앱 브라우저에서 www·m 주소 모두 "사용권한이 없습니다"로 막혀 링크 대신 검색어만 준다.
 NAVER_SHOP_SEARCH = "https://m.search.naver.com/search.naver?where=m_shop&query="
 

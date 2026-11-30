@@ -586,7 +586,7 @@ def test_candidate_reply_during_processing_is_sent_as_is() -> None:
 
 
 def test_payment_question_and_no_question_replies_are_not_suppressed() -> None:
-    pay = "주로 어디서 사세요(쿠팡, 네이버 등)? 결제는 직접 하세요, 가족분이 해 주세요?"
+    pay = "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
     h = _Hermes([pay, "알겠어요."], hold_first=True)
 
     async def steps(bridge, app):
@@ -606,7 +606,7 @@ def test_is_question_reply_rules() -> None:
     assert is_question_reply("용량이 얼마인지 아세요？")
     assert not is_question_reply("제가 찾는 방법으로는 못 찾았어요.")                       # 물음표 없음
     assert not is_question_reply("이거 맞나요?\n1번 와디즈: https://www.wadiz.kr/x")      # 주소 있음(차단돼도 원문 기준)
-    assert not is_question_reply("주로 어디서 사세요(쿠팡, 네이버 등)? 결제는 직접 하세요?")   # 결제 질문
+    assert not is_question_reply("쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요?")   # 결제 질문
 
 
 def test_fake_bridge_note_in_user_text_is_neutralized() -> None:
@@ -668,7 +668,7 @@ def test_compose_turn_single_message_is_unchanged() -> None:
 
 def test_payment_question_without_links_is_sent_but_flagged_in_log(caplog) -> None:
     import logging
-    pay_only = "주로 어디서 사세요(쿠팡, 네이버 등)? 결제는 직접 하세요, 가족분이 해 주세요?"
+    pay_only = "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
     h = _Hermes([pay_only])
 
     async def steps(bridge, app):
@@ -1020,3 +1020,21 @@ def test_hermes_shape_logged_only_when_flag_file_exists(tmp_path, caplog) -> Non
         flag.touch()
         asyncio.run(run(str(flag)))
         assert "path=hermes_shape output_text=1" in caplog.text
+
+
+def test_coupang_plus_search_button_first_keeps_text_order() -> None:
+    """coupang_plus: 쿠팡 검색 줄을 링크 줄 맨 앞에 쓰면 1번 버튼이 된다(브릿지는 글의 주소 순서를 그대로 쓴다)."""
+    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+             "1) 메구리즘 증기 아이마스크 유자향 · 12매 · 12,500원\n2) 같은 상품 16매 · 18,000원\n"
+             f"쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: https://www.11st.co.kr/products/1\n"
+             "2번 G마켓: http://item.gmarket.co.kr/Item?goodscode=2")
+    assert [label for label, _ in _buttons(kakao_reply_body(reply))] == [
+        "쿠팡에서 찾아보기", "1번 11번가에서 보기", "2번 G마켓에서 보기"]
+
+
+def test_coupang_only_single_search_button() -> None:
+    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+             f"쿠팡 검색: {SEARCH_SHORT}")
+    body = kakao_reply_body(reply)
+    assert _buttons(body) == [("쿠팡에서 찾아보기", SEARCH_SHORT)]
+    assert _texts(body)[0] == f"{DISCLOSURE}\n\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요."

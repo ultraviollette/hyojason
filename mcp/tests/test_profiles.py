@@ -163,7 +163,7 @@ def test_old_profile_without_new_fields_still_reads(tmp_clients) -> None:
     _write(tmp_clients, f"{old['client_id']}.yaml", old)
     p = server.resolve_client("kakao", KAKAO_ID)["profile"]
     assert p["display_name"] == "어머니"
-    assert p["payment"] == {"places": [], "by": "", "asked_on": ""}   # self 는 옮기지 않아 "모름", 물어본 적도 없음
+    assert p["payment"] == {"places": [], "by": "", "asked_on": "", "shop_mode": ""}   # self 는 옮기지 않아 "모름", 물어본 적도 없음
     assert p["items"] == [] and p["notes"] == []            # 빈 연락처는 버린다
     assert p["history"] == old["history"]                   # history 는 읽기만
     assert set(p) == STANDARD_KEYS
@@ -179,10 +179,10 @@ def test_old_delegate_moves_to_family_and_contact_is_kept_in_notes() -> None:
 
 def test_payment_fields_save_validate_and_do_not_erase() -> None:
     r = server.save_client_profile("kakao", KAKAO_ID, payment_place="쿠팡", payment_by="family")
-    assert r["profile"]["payment"] == {"places": ["쿠팡"], "by": "family", "asked_on": ""}
+    assert r["profile"]["payment"] == {"places": ["쿠팡"], "by": "family", "asked_on": "", "shop_mode": ""}
     server.save_client_profile("kakao", KAKAO_ID, display_name="어머니")          # 빈 값은 지우지 않는다
     assert server.resolve_client("kakao", KAKAO_ID)["profile"]["payment"] == {"places": ["쿠팡"], "by": "family",
-                                                                               "asked_on": ""}
+                                                                               "asked_on": "", "shop_mode": ""}
     assert server.save_client_profile("kakao", KAKAO_ID, payment_by="delegate")["saved"] is False
     assert server.save_client_profile("kakao", KAKAO_ID, payment_place="가" * 21)["saved"] is False
 
@@ -304,7 +304,7 @@ def test_user_can_tell_payment_later_regardless_of_asked_on() -> None:
     assert _found(cid, "후보")[1] is True                              # 물었지만 답이 없었다
     r = server.save_client_profile("kakao", KAKAO_ID, payment_place="네이버", payment_by="family")
     assert r["saved"] is True
-    assert r["profile"]["payment"] == {"places": ["네이버"], "by": "family", "asked_on": "2026-11-20"}
+    assert r["profile"]["payment"] == {"places": ["네이버"], "by": "family", "asked_on": "2026-11-20", "shop_mode": ""}
 
 
 def test_asked_on_survives_reread_migration_and_bad_value_is_kept_in_notes(tmp_clients) -> None:
@@ -397,13 +397,17 @@ def test_multiple_places_are_saved_and_replace_previous() -> None:
 
 def test_old_single_place_reads_as_list() -> None:
     std, leftovers = profiles.standardize({"payment": {"place": "쿠팡, 네이버", "by": "self"}})
-    assert std["payment"] == {"places": ["쿠팡", "네이버"], "by": "self", "asked_on": ""} and leftovers == []
+    assert std["payment"] == {"places": ["쿠팡", "네이버"], "by": "self", "asked_on": "", "shop_mode": ""} and leftovers == []
     std, _ = profiles.standardize({"payment": {"place": "쿠팡/네이버"}})
     assert std["payment"]["places"] == ["쿠팡", "네이버"]
 
 
 def test_coupang_in_places_puts_coupang_first_rule_in_tool_replies() -> None:
-    r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡"], payment_by="self")
+    # 쿠팡 하나뿐이면 coupang_only(2026-11-27). 쿠팡 검색이 꺼져 있으면 웹 검색 없이 쿠팡 앱 검색어 줄만
+    only = server.save_client_profile("kakao", "onlyUser", payment_places=["쿠팡"], payment_by="self")
+    assert only["place_rules"] == [server.COUPANG_ONLY_OFF_NOTE] and only["shop_mode"] == "coupang_only"
+    assert "웹 검색을 하지 않는다" in server.COUPANG_ONLY_OFF_NOTE
+    r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡", "11번가"], payment_by="self")
     assert r["place_rules"] == [server.COUPANG_FIRST_NOTE]
     assert "쿠팡은 제가 직접 볼 수 없어서 검색어를 드려요" in server.COUPANG_FIRST_NOTE
     assert "맨 앞" in server.COUPANG_FIRST_NOTE

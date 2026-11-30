@@ -11,7 +11,9 @@
   실제 결제 여부는 알 수 없으므로 기록하지 않는다. url(상품 페이지 주소)은 선택 칸이고, 옛 기록에는 없다("").
   match(same | similar)는 찾던 물건 그대로인지 비슷한 것인지다. 옛 기록에는 없다("" 모름).
   쿠팡 파트너스 주소(link.coupang.com)는 거절한다(약관상 저장 금지). 쿠팡 기록은 사용자가 말한 것 + seller=쿠팡 + 날짜뿐이다.
-- payment: 주로 사는 곳(places, 여러 곳. 옛 형식 place 한 줄도 읽는다)과 결제하는 사람(by: "" 모름 | self | family), 결제 방식을 물어본 날(asked_on).
+- payment: 주로 사는 곳(places, 여러 곳. 옛 형식 place 한 줄도 읽는다)과 결제하는 사람(by: "" 모름 | self | family), 결제 방식을 물어본 날(asked_on),
+  쇼핑 방식(shop_mode: coupang_only 쿠팡만 | coupang_plus 쿠팡과 다른 가게도 | no_coupang 쿠팡 안 씀 | "" 아직 안 고름).
+  shop_mode 가 비어 있으면 places 로 판정한다(effective_shop_mode). 판정 값은 파일에 쓰지 않는다.
   결제 질문은 평생 한 번만: record_item(found) 이 정하고 asked_on 을 채운다(스킬 글에 맡기지 않음).
   다른 사람에게 연락하는 칸은 없다.
 - history: 예전 log_recommendation 의 자유 형식 기록. 읽기만 하고 더 쓰지 않는다.
@@ -40,6 +42,8 @@ ITEM_STATUSES = ("found", "chosen")      # found: 찾아 드림, chosen: 고르�
 # "": 모름(이 칸이 생기기 전 옛 기록). 모르면 같은 물건이라고 묻지 않는다(confirm_phrase).
 ITEM_MATCHES = ("same", "similar", "")
 PAYMENT_BY = ("self", "family")          # self: 본인, family: 다른 가족
+# 쇼핑 방식(의뢰인 결정, 2026-11-27). 쿠팡을 주로 쓰는지는 추측하지 않고 결제 질문에서 직접 고르게 한다.
+SHOP_MODES = ("coupang_only", "coupang_plus", "no_coupang")
 MAX_ITEMS = 50                           # 넘으면 오래된 found 부터 지우고 chosen 은 끝까지 남긴다
 RECENT_FOUND_IN_VIEW = 10                # resolve_client 에는 chosen 전부 + 최근 found 10건만
 MAX_TEXT = 80
@@ -67,7 +71,7 @@ def empty_profile() -> dict[str, Any]:
         "shopping_rules": {"default_deadline_days": None, "allow_overseas_when_no_deadline": True,
                            "max_candidates": 3},
         "delivery": {"region": ""},
-        "payment": {"places": [], "by": "", "asked_on": ""},
+        "payment": {"places": [], "by": "", "asked_on": "", "shop_mode": ""},
         "notes": [],
         "items": [],
         "history": [],
@@ -238,6 +242,11 @@ def standardize(raw: dict[str, Any], stem: str = "") -> tuple[dict[str, Any], li
             p["payment"]["by"] = by
         elif by:
             note("payment.by", by)
+        mode = _str(pay.pop("shop_mode", "")).strip()
+        if mode in SHOP_MODES:
+            p["payment"]["shop_mode"] = mode
+        elif mode:
+            note("payment.shop_mode", mode)
         for k, v in pay.items():
             note(f"payment.{k}", v)
     elif pay is not None:
@@ -442,6 +451,23 @@ def has_naver(profile: dict[str, Any] | None) -> bool:
     return bool(profile) and any(_NAVER.search(x) for x in profile["payment"]["places"])
 
 
+def effective_shop_mode(profile: dict[str, Any] | None) -> str:
+    """저장된 shop_mode, 없으면 places 로 판정(사용자 결정, 2026-11-27).
+    쿠팡 하나뿐 → coupang_only, 쿠팡과 다른 곳 → coupang_plus, 쿠팡 없이 다른 곳 → no_coupang, 비어 있음 → ""(지금 흐름 그대로)."""
+    if not profile:
+        return ""
+    pay = profile.get("payment") or {}
+    if pay.get("shop_mode") in SHOP_MODES:
+        return pay["shop_mode"]
+    places = pay.get("places") or []
+    if not places:
+        return ""
+    coupang = [x for x in places if _COUPANG.search(x)]
+    if not coupang:
+        return "no_coupang"
+    return "coupang_only" if len(coupang) == len(places) else "coupang_plus"
+
+
 def agent_view(profile: dict[str, Any] | None) -> tuple[dict[str, Any] | None, int]:
     """도구가 돌려줄 프로필. items 는 chosen 전부 + 최근 found 10건(최신이 앞). 반환: (프로필, 뺀 found 건수).
     각 item 에 confirm_phrase(확인 문장)를 붙인다. 저장하지 않는 보기용 칸이다."""
@@ -510,7 +536,8 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
                    delivery_region: str = "", likes: list[str] | None = None, dislikes: list[str] | None = None,
                    brands_avoid: list[str] | None = None, price_sensitivity: str = "",
                    notes: list[str] | None = None, payment_place: str = "",
-                   payment_by: str = "", payment_places: list[str] | None = None) -> tuple[dict[str, Any], bool]:
+                   payment_by: str = "", payment_places: list[str] | None = None,
+                   shop_mode: str = "") -> tuple[dict[str, Any], bool]:
     """정해진 필드만 저장한다. 빈 값은 기존 값을 지우지 않고, 목록은 합친다. 반환: (프로필, 새로 만들었는지)
     payment_places(주로 사는 곳 여러 곳)는 합치지 않고 바꾼다: 사용자가 한 번에 말한 곳들이 지금의 답이다.
     payment_place(옛 한 줄 형식, "쿠팡, 네이버")도 받아 나눠 넣는다."""
@@ -521,6 +548,10 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
     payment_by = str(payment_by or "").strip()
     if payment_by and payment_by not in PAYMENT_BY:
         raise ValueError(f"payment_by 는 {PAYMENT_BY} 중 하나여야 해요 (self: 본인, family: 다른 가족)")
+    shop_mode = str(shop_mode or "").strip()
+    if shop_mode and shop_mode not in SHOP_MODES:
+        raise ValueError(f"shop_mode 는 {SHOP_MODES} 중 하나여야 해요 "
+                         "(coupang_only: 쿠팡만, coupang_plus: 쿠팡과 다른 가게도, no_coupang: 쿠팡 안 씀)")
     places = _merge_list(_as_list(payment_places), _as_list(payment_place))
     if len(places) > MAX_PLACES:
         raise ValueError(f"payment_places 는 {MAX_PLACES}곳까지예요")
@@ -538,7 +569,7 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
                         (("body", "height_cm"), height_cm), (("body", "notes"), body_notes),
                         (("delivery", "region"), delivery_region),
                         (("preferences", "price_sensitivity"), price_sensitivity),
-                        (("payment", "by"), payment_by)):
+                        (("payment", "by"), payment_by), (("payment", "shop_mode"), shop_mode)):
         if str(value or "").strip():
             target = p
             for k in path[:-1]:

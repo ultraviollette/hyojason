@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 11/26 영어 작업 보고가 나간 일 반영: record_item 응답에 answer_note, 쿠팡 기록은 물건 하나에 한 건, 브릿지 사용자용 아닌 답 막기·Hermes 응답 모양 로그, record_item 로그 |
+| (이번 커밋) | 11/27 쇼핑 방식(shop_mode): 결제 질문에서 쿠팡만 / 다른 데서도 / 쿠팡 안 씀을 고르게, 쿠팡만이면 웹 검색 없음, 쿠팡과 다른 가게도면 쿠팡 검색 버튼을 맨 앞에 |
+| 507181d | 11/26 영어 작업 보고가 나간 일 반영: record_item 응답에 answer_note, 쿠팡 기록은 물건 하나에 한 건, 브릿지 사용자용 아닌 답 막기·Hermes 응답 모양 로그, record_item 로그 |
 | 95ce42e | 11/26 시간 초과 반영: 사진(비전) 확인 규칙을 모두 뺌, coupang_search 는 이어서 다시 부르고 쿠팡 검색 버튼을 웹 검색보다 먼저 |
 | ed0cc8f | 11/25 3차 시험 반영: 쿠팡 검색 버튼 `coupang_search_link`(deeplink), 로켓이 아닌 쿠팡 후보는 웹 후보와 견주기, 해외 판매 표시 빼기, 브릿지 "쿠팡에서 찾아보기" |
 | dfc8059 | 11/25 2차 시험 반영: 묶음마다 줄 전체(`options`: 가격·로켓·무료배송·url·image), 옵션이 나열된 상품은 사진으로 맞는 줄을 찾기 |
@@ -147,13 +148,15 @@ callback `outcome` 값:
 | `places` | 주로 사는 곳 목록(가게마다 20자, 5곳까지). 새로 말하면 바꿈. 옛 `place: "쿠팡, 네이버"` 한 줄은 목록으로 읽음 |
 | `by` | `""`(모름) \| `self` \| `family` |
 | `asked_on` | 결제 방식을 물어본 날. `record_item(found)` 이 채움. 채워지면 다시 묻지 않음 |
+| `shop_mode` | 쇼핑 방식(11/27): `coupang_only`(쿠팡만) \| `coupang_plus`(쿠팡과 다른 가게도) \| `no_coupang`(쿠팡 안 씀) \| `""`(아직 안 고름). 결제 질문의 답으로 저장. 비어 있으면 places 로 판정(`effective_shop_mode`): 쿠팡 하나뿐 → coupang_only, 쿠팡과 다른 곳 → coupang_plus, 쿠팡 없이 다른 곳 → no_coupang, 비어 있음 → "". 판정값은 파일에 쓰지 않는다(실제 프로필 파일은 고치지 않음). 도구 응답의 `shop_mode` 는 판정값 |
 
 ### 2-3. 도구 응답에 실리는 규칙 (`mcp/shopping_tools/server.py`)
 글 규칙만으로는 실사용에서 잘 안 지켜졌다. 반면 도구 응답에 실은 규칙은 지켜졌다. 그래서 중요한 규칙은 응답에 싣는다.
 
 | 이름 | 어디에 | 언제 |
 |---|---|---|
-| `ask_payment` / `ask_payment_note` | `record_item` | 결제 방식을 모르고 물은 적도 없을 때 found 첫 기록에서 한 번만. 노트는 "후보와 링크를 다 쓰고 맨 끝에 결제 질문 한 줄" |
+| `ask_payment` / `ask_payment_note` | `record_item` | 결제 방식을 모르고 물은 적도 없을 때 found 첫 기록에서 한 번만. 노트는 "후보와 링크를 모두 담은 답의 맨 끝에 '쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?' 한 줄" + 답을 shop_mode·payment_by 로 저장하는 법(11/27). 브릿지 `PAYMENT_QUESTION_MARK` 는 "쿠팡에서만 사세요" |
+| `shop_mode` | `resolve_client`·`get_client_profile`·`save_client_profile`·`record_item(found)` | 판정된 쇼핑 방식(11/27). place_rules 도 이 값으로 정해진다(아래 2-6) |
 | `place_rules` | `resolve_client`, `get_client_profile`, `save_client_profile`, `record_item(found)` | `places` 에 쿠팡이 있으면: 쿠팡 검색이 켜져 있으면(키 둘 + `COUPANG_PARTNERS_VERIFIED=1`) `COUPANG_SEARCH_FIRST_NOTE`(coupang_search 먼저), 아니면 옛 `COUPANG_FIRST_NOTE`(쿠팡 검색어 줄을 답 맨 앞에). 네이버가 있으면 `NAVER_FIRST_NOTE`(웹 검색 후보 중 smartstore.naver.com·brand.naver.com 상품 페이지를 앞에). 둘 다면 쿠팡이 먼저. 해당 없으면 칸 자체가 없음 |
 | `items[].confirm_phrase` | 프로필 보기(파일에는 저장 안 함) | chosen → "지난번 ○○ 맞으세요?" / found+same → "지난번에 찾아 드렸던 ○○ 말씀이세요?" / found+similar → "지난번에 비슷한 걸로 ○○ 등 N개 찾아 드렸어요. 그중에서 고르실래요, 다시 찾아볼까요?" / found+""(옛 기록) → 같은 문장에서 "비슷한 걸로"만 뺌. N 은 같은 날·같은 match 의 found 묶음, ○○ 는 묶음에서 먼저 기록된 것. 1개면 "그걸로 보실래요, 다시 찾아볼까요?" |
 | `answer_note`(`ANSWER_NOTE`) | `record_item`(성공·거절 모두), `coupang_search` 의 rules | "기록은 사용자에게 보낼 답을 쓰기 전에 끝낸다. 도구 호출을 모두 끝낸 뒤 마지막에 쓰는 글 하나만 사용자에게 전달된다. 그 글에 후보와 링크를 전부 담는다. 도구 호출 뒤에 요약·보고·사과를 쓰지 않는다. 한국어 해요체로만." (11/26) |
@@ -185,9 +188,23 @@ callback `outcome` 값:
 - `check_product` 는 1-b(사용자가 보낸 링크)용으로 남겼다. 반환에 `shipping_fee_krw`·`verdict`·`say` 가 더해졌다. `passed` 의 뜻은 그대로다.
 - `gates._OVERSEAS` 에 "구매대행"이 더해졌다.
 
+### 2-6. 쇼핑 방식 (`shop_mode`, 2026-11-27 의뢰인 결정)
+- 쿠팡을 주로 쓰는지는 추측하지 않고 결제 질문에서 직접 고르게 한다. 질문 자리는 그대로(첫 후보 답의 맨 끝, record_item 의 ask_payment, 평생 한 번).
+  - 문구: "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"(`server.PAYMENT_QUESTION`). 답 → `save_client_profile(shop_mode=coupang_only | coupang_plus | no_coupang, payment_by=…)`. "쿠팡 안 써" 같은 답은 no_coupang.
+- place_rules(`_place_rules`):
+  - coupang_only: 쿠팡 검색이 켜져 있으면 `COUPANG_ONLY_NOTE`(웹 검색 없음, 도구에 shop_mode='coupang_only'), 꺼져 있으면 `COUPANG_ONLY_OFF_NOTE`(웹 검색 없이 쿠팡 앱 검색어 줄만). 네이버 규칙은 싣지 않는다(웹 검색을 안 하므로).
+  - coupang_plus: 켜져 있으면 `COUPANG_SEARCH_FIRST_NOTE` + `COUPANG_PLUS_NOTE`, 꺼져 있으면 옛 `COUPANG_FIRST_NOTE`. 네이버가 있으면 `NAVER_FIRST_NOTE`.
+  - 켜져 있고 쿠팡을 쓰면 `SHOP_MODE_NOTE`: "다른 데서도 찾아줘" / "쿠팡에서만 찾아줘"는 이번 요청에만(도구의 shop_mode 에 그 값), "앞으로", "항상" 같은 말이 있을 때만 저장.
+  - no_coupang·"": 쿠팡 규칙 없음(지금 흐름 그대로).
+- `coupang_search(keyword, attempt, shop_mode)`, `coupang_search_link(keyword, shop_mode)`: shop_mode 를 비우면 coupang_plus 로 본다.
+  - coupang_only: rules 에 `COUPANG_ONLY_RULES`(웹 검색·웹 후보와 견주기 안 함, 브랜드 물건의 로켓 아닌 후보는 해외 판매 표시가 있으면 빼고 없으면 "판매자와 배송을 들어가서 확인해 주세요"를 붙여 그대로), 세 번 다 없으면 `COUPANG_ONLY_STOP_NEXT`(검색 버튼만), 쓸 수 없으면 `COUPANG_ONLY_UNAVAILABLE_NEXT`·`COUPANG_LINK_ONLY_UNAVAILABLE_NEXT`(make_search_links 의 쿠팡 앱 검색어 줄만). 검색 버튼 규칙 `COUPANG_LINK_ONLY_RULES`("아래 버튼", 버튼 하나).
+  - coupang_plus: 검색 버튼 규칙 `COUPANG_LINK_RULES`("첫 번째 버튼", 쿠팡 검색 줄을 링크 줄 맨 앞에, 웹 후보 최대 2개).
+- 브릿지는 버튼 순서를 바꾸지 않는다(글에 주소가 나온 순서대로 앞 3개). 그래서 순서는 규칙(링크 줄 순서)으로 정한다.
+- 11/26 로그 기준 시간: 쌀 소면 80초(묶기 대기 4초, 쿠팡 검색 결과까지 31초, 고르고 기록까지 25초, 답 쓰기 19초), 쿠팡 API 자체는 1초 미만. coupang_only 에서 웹 검색이 빠지면 쿠팡 후보를 못 낸 답이 50초쯤 빨라질 것으로 본다(의뢰인 추정).
+
 ### 2-5. 쿠팡 파트너스 검색 (`coupang_search`, 2026-11-25)
 
-**언제**: 프로필 `payment.places` 에 쿠팡이 있는 분만. place_rules 가 알려 준다. 웹 검색보다 먼저 부르고, 검색어를 바꿔 세 번 다 맞는 것이 없을 때만 웹 검색으로 간다. 그 밖의 분은 지금 흐름 그대로다. `search_products` 에서는 쿠팡을 뺐다(쿠팡을 안 쓰는 분에게 쿠팡 결과가 나가지 않게, 호출 한도를 두 번 쓰지 않게).
+**언제**: 쇼핑 방식이 coupang_only·coupang_plus 인 분(2-6). 처음에는 프로필 `payment.places` 에 쿠팡이 있는 분만이었다. place_rules 가 알려 준다. 웹 검색보다 먼저 부르고, 검색어를 바꿔 세 번 다 맞는 것이 없을 때만 웹 검색으로 간다. 그 밖의 분은 지금 흐름 그대로다. `search_products` 에서는 쿠팡을 뺐다(쿠팡을 안 쓰는 분에게 쿠팡 결과가 나가지 않게, 호출 한도를 두 번 쓰지 않게).
 
 **호출** (`mcp/shopping_tools/coupang_partners.py`)
 - `GET /v2/providers/affiliate_open_api/apis/openapi/v1/products/search?keyword=…&limit=10`, HMAC 서명. 경로·서명은 11/25 시험 스크립트로 200 을 확인했다.
@@ -314,8 +331,8 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 ## 4. 테스트
 
 ```bash
-cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 57 passed
-cd mcp && uv run python -m pytest -q                            # MCP: 122 passed
+cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 59 passed
+cd mcp && uv run python -m pytest -q                            # MCP: 133 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.
@@ -366,6 +383,10 @@ cd mcp && uv run python -m pytest -q                            # MCP: 122 passe
 - (11/26) 비전 도구는 있었고 사진 4장에 2분 넘게 걸렸다. 규칙에서 사진 확인을 뺐다. 다시 쓰려면 시간 한도 안에 드는 방법(장수·순서)을 먼저 정해야 한다.
 - (11/26) 브릿지 실패 문구 조건: `HERMES_TIMEOUT_S = 240`(kakao-bridge-vps/server.py). 이 턴 마지막 메시지 도착부터 센다(합치기 대기 포함). 넘으면 `FAIL_MSG`, 로그 `outcome=hermes_timeout`. Hermes 오류면 `hermes_error:<예외>`. 카카오 콜백은 최대 5분 유효.
 - (11/25) 이름에 옵션이 나열되지 않은 상품도 줄마다 다른 옵션 페이지로 가는지(그렇다면 price_varies 의 "…원부터, 옵션에 따라 달라요"도 틀린 말이 된다). 확인 필요.
+
+- (11/27) 속도: SKILL.md 가 약 52KB 이고 SOUL 8행대로 쇼핑 요청마다 skill_view 로 읽는다. 줄이거나 나눌지는 다음 작업으로 따로 정한다(의뢰인 결정).
+- (11/27) 속도: record_item 을 한 번에 여러 건 받기(웹 후보 3개면 호출 3번 → 1번). 다음 작업으로 따로 정한다.
+- (11/27) Hermes reasoning 설정에 대한 근거는 저장소 문서에 없다. 건드리지 않는다.
 
 ## 8. 정해진 것 (2026-11-20)
 - 비슷한 것 묶음은 날짜로만 나눈다. 같은 날 다른 물건을 비슷한 것으로 또 찾아 드리면 한 묶음이 된다.

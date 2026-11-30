@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+import yaml
 
 from shopping_tools import coupang_partners, profiles, server
 
@@ -310,13 +311,14 @@ def test_log_has_no_key_signature_or_keyword(monkeypatch) -> None:
 # ---------- place_rules 스위치 ----------
 
 def test_place_rule_switches_with_partners_switch(monkeypatch) -> None:
-    r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡"])
-    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE]                 # 꺼져 있으면 옛 줄
+    r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡", "네이버"])   # coupang_plus
+    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE, server.NAVER_FIRST_NOTE]       # 꺼져 있으면 옛 줄
     monkeypatch.setenv("COUPANG_ACCESS_KEY", "a")
     monkeypatch.setenv("COUPANG_SECRET_KEY", "s")
-    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == [server.COUPANG_FIRST_NOTE]  # 스위치 없음
+    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"][0] == server.COUPANG_FIRST_NOTE  # 스위치 없음
     monkeypatch.setenv("COUPANG_PARTNERS_VERIFIED", "1")
-    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == [server.COUPANG_SEARCH_FIRST_NOTE]
+    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == [
+        server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.NAVER_FIRST_NOTE, server.SHOP_MODE_NOTE]
     assert "coupang_search" in server.COUPANG_SEARCH_FIRST_NOTE
     other = server.save_client_profile("kakao", "someoneElse", payment_places=["11번가"])
     assert "place_rules" not in other                                     # 쿠팡을 안 쓰는 분은 그대로
@@ -490,7 +492,8 @@ def test_search_link_log_has_only_outcome(monkeypatch) -> None:
 
 def test_link_rules_and_stop_next_text() -> None:
     link_rules = " ".join(server.COUPANG_LINK_RULES)
-    assert "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 마지막 버튼을 누르면 쿠팡 검색 화면이 열려요." in link_rules
+    assert "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요." in link_rules
+    assert "링크 줄 맨 앞에" in link_rules
     assert "웹 후보는 최대 2개" in link_rules and "가격·상품명을 붙이지 않는다" in link_rules
     assert "coupang_search_link" in server.COUPANG_STOP_NEXT
     rules = " ".join(server.COUPANG_RULES)
@@ -535,3 +538,79 @@ def test_record_item_log_line_has_outcome_only() -> None:
     ]
     for leak in ("쌀", "샘표", "link.coupang", cid, KAKAO_ID):
         assert leak not in buf.getvalue()
+
+
+# ---------- 쇼핑 방식(shop_mode, 2026-11-27) ----------
+
+@pytest.mark.parametrize("places,mode", [
+    (["쿠팡"], "coupang_only"), (["Coupang"], "coupang_only"),
+    (["쿠팡", "네이버"], "coupang_plus"), (["네이버", "쿠팡", "11번가"], "coupang_plus"),
+    (["11번가"], "no_coupang"), ([], ""),
+])
+def test_old_profiles_shop_mode_from_places(places, mode) -> None:
+    std, _ = profiles.standardize({"payment": {"places": places, "by": "self", "asked_on": "2026-11-20"}})
+    assert std["payment"]["shop_mode"] == "" and profiles.effective_shop_mode(std) == mode
+
+
+def test_saved_shop_mode_wins_over_places_and_is_not_written_when_derived(tmp_path) -> None:
+    r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡"])
+    assert r["shop_mode"] == "coupang_only" and r["profile"]["payment"]["shop_mode"] == ""   # 판정값은 저장하지 않는다
+    saved = yaml.safe_load((profiles.CLIENTS_DIR / f"{r['client_id']}.yaml").read_text(encoding="utf-8"))
+    assert saved["payment"]["shop_mode"] == ""
+    r = server.save_client_profile("kakao", KAKAO_ID, shop_mode="no_coupang")                   # "쿠팡 안 써"
+    assert r["shop_mode"] == "no_coupang" and "place_rules" not in r
+    r = server.save_client_profile("kakao", KAKAO_ID, shop_mode="coupang_plus", payment_by="family")
+    assert r["profile"]["payment"]["shop_mode"] == "coupang_plus" and r["profile"]["payment"]["by"] == "family"
+    assert server.save_client_profile("kakao", KAKAO_ID, display_name="어머니")["shop_mode"] == "coupang_plus"  # 빈 값은 안 지움
+    bad = server.save_client_profile("kakao", KAKAO_ID, shop_mode="only")
+    assert bad["saved"] is False and "coupang_only" in bad["error"]
+
+
+def test_place_rules_by_shop_mode_when_search_is_on(monkeypatch) -> None:
+    monkeypatch.setenv("COUPANG_ACCESS_KEY", "a")
+    monkeypatch.setenv("COUPANG_SECRET_KEY", "s")
+    monkeypatch.setenv("COUPANG_PARTNERS_VERIFIED", "1")
+    only = server.save_client_profile("kakao", "u1", payment_places=["쿠팡", "네이버"], shop_mode="coupang_only")
+    assert only["place_rules"] == [server.COUPANG_ONLY_NOTE, server.SHOP_MODE_NOTE]      # 네이버 규칙 없음(웹 검색 안 함)
+    plus = server.save_client_profile("kakao", "u2", payment_places=["쿠팡"], shop_mode="coupang_plus")
+    assert plus["place_rules"] == [server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.SHOP_MODE_NOTE]
+    none = server.save_client_profile("kakao", "u3", payment_places=["쿠팡"], shop_mode="no_coupang")
+    assert "place_rules" not in none
+    fresh = server.save_client_profile("kakao", "u4", display_name="어머니")                  # 아직 안 고름: 지금 흐름
+    assert fresh["shop_mode"] == "" and "place_rules" not in fresh
+    assert "이번 요청에만" in server.SHOP_MODE_NOTE and "'앞으로', '항상'" in server.SHOP_MODE_NOTE
+
+
+def test_coupang_only_search_rules_have_no_web_search(monkeypatch) -> None:
+    _enable(monkeypatch, lambda req: httpx.Response(200, json=OK))
+    only = asyncio.run(server.coupang_search("록시땅 핸드크림", attempt=3, shop_mode="coupang_only"))
+    plus = asyncio.run(server.coupang_search("록시땅 핸드크림", attempt=3, shop_mode="coupang_plus"))
+    assert only["rules"] == server.COUPANG_RULES + server.COUPANG_ONLY_RULES and plus["rules"] == server.COUPANG_RULES
+    assert only["next_if_no_match"] == server.COUPANG_ONLY_STOP_NEXT and plus["next_if_no_match"] == server.COUPANG_STOP_NEXT
+    assert "웹 검색은 하지 않는다" in server.COUPANG_ONLY_STOP_NEXT and "웹 검색(SKILL 3-b)" in server.COUPANG_STOP_NEXT
+    rules = " ".join(server.COUPANG_ONLY_RULES)
+    assert "해외 판매 표시" in rules and "'판매자와 배송을 들어가서 확인해 주세요'를 붙여 그대로 낸다" in rules
+    _enable(monkeypatch, lambda req: httpx.Response(500))
+    u = asyncio.run(server.coupang_search("록시땅 핸드크림", shop_mode="coupang_only"))
+    assert u["next_step"] == server.COUPANG_ONLY_UNAVAILABLE_NEXT and "make_search_links" in u["next_step"]
+    assert "웹 검색은 하지 않는다" in u["next_step"]
+    assert asyncio.run(server.coupang_search("록시땅 핸드크림"))["next_step"] == server.COUPANG_UNAVAILABLE_NEXT
+
+
+def test_search_link_rules_by_shop_mode(monkeypatch) -> None:
+    _enable_link(monkeypatch, _deeplink_ok)
+    only = asyncio.run(server.coupang_search_link("메구리즘 유자향", shop_mode="coupang_only"))
+    plus = asyncio.run(server.coupang_search_link("메구리즘 유자향", shop_mode="coupang_plus"))
+    default = asyncio.run(server.coupang_search_link("메구리즘 유자향"))
+    assert only["rules"] == server.COUPANG_LINK_ONLY_RULES and plus["rules"] == default["rules"] == server.COUPANG_LINK_RULES
+    assert "아래 버튼을 누르면 쿠팡 검색 화면이 열려요." in " ".join(only["rules"]) and "버튼은 이 쿠팡 검색 버튼 하나다" in " ".join(only["rules"])
+    assert "첫 번째 버튼을 누르면" in " ".join(plus["rules"]) and "링크 줄 맨 앞에" in " ".join(plus["rules"])
+    _enable_link(monkeypatch, lambda req: httpx.Response(200, json={"rCode": "400"}))
+    u = asyncio.run(server.coupang_search_link("메구리즘 유자향", shop_mode="coupang_only"))
+    assert u["next_step"] == server.COUPANG_LINK_ONLY_UNAVAILABLE_NEXT and "쿠팡 앱에서는" in u["next_step"]
+
+
+def test_payment_question_text_and_note() -> None:
+    assert server.PAYMENT_QUESTION == "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
+    note = server.ASK_PAYMENT_NOTE
+    assert server.PAYMENT_QUESTION in note and "no_coupang" in note and "coupang_only" in note and "coupang_plus" in note
