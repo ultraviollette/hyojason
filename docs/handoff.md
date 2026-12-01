@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 결제 질문을 쇼핑 방식 질문 하나로("쿠팡에서만 사세요, 다른 데서도 사세요?") + 바로가기 3개, 확인 질문은 chosen 에만(found 에는 confirm_phrase 없음, found_note) |
+| (이번 커밋) | 쇼핑 방식을 아직 모르는 분(shop_mode "")도 coupang_plus 처럼 쿠팡을 같이 찾기, 후보 줄 규칙을 check_candidates·record_item 응답에도 |
+| 549dfcc | 결제 질문을 쇼핑 방식 질문 하나로("쿠팡에서만 사세요, 다른 데서도 사세요?") + 바로가기 3개, 확인 질문은 chosen 에만(found 에는 confirm_phrase 없음, found_note) |
 | cd680ab | 카카오 바로가기 버튼(quickReplies): "N번으로 할게요"·"다른 걸로 찾아줘"·"쿠팡에서 골랐어요"·"네, 그거요"·"새로 찾아줘", SKILL 7-a |
 | 1bee603 | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
 | 7894e71 | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
@@ -174,7 +175,7 @@ callback `outcome` 값:
 | 이름 | 어디에 | 언제 |
 |---|---|---|
 | `ask_payment` / `ask_payment_note` | `record_item` | 결제 방식을 모르고 물은 적도 없을 때 found 첫 기록에서 한 번만. 노트는 "후보와 링크를 모두 담은 답의 맨 끝에 '쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?' 한 줄" + 답을 shop_mode·payment_by 로 저장하는 법(11/27). 브릿지 `PAYMENT_QUESTION_MARK` 는 "쿠팡에서만 사세요" |
-| `CANDIDATE_LINE_RULE` | `coupang_search` 의 rules, `coupang_search_link` 의 rules(두 방식) | (12/1) 후보 줄은 "제품 이름 · 옵션 · 가격"과 정해진 덧붙임만, 고른 이유·권유·평가 금지, 가격은 "지금 약 …원"("검색 결과에 …원" 금지), 브랜드 표기 둘 금지, 이모지 금지. 검색 버튼 규칙에는 "coupang_search 에서 나온 것·안 나온 것 말하지 않기", "웹 후보를 가장 싸다고 말하지 않기"도 |
+| `CANDIDATE_LINE_RULE` | `coupang_search` 의 rules, `coupang_search_link` 의 rules(두 방식), (12/1) `check_candidates` 의 note, `record_item(found)` 의 `line_note` | (12/1) 후보 줄은 "제품 이름 · 옵션 · 가격"과 정해진 덧붙임만, 고른 이유·권유·평가 금지, 가격은 "지금 약 …원"("검색 결과에 …원" 금지), 브랜드 표기 둘 금지, 이모지 금지. 검색 버튼 규칙에는 "coupang_search 에서 나온 것·안 나온 것 말하지 않기", "웹 후보를 가장 싸다고 말하지 않기"도 |
 | `shop_mode` | `resolve_client`·`get_client_profile`·`save_client_profile`·`record_item(found)` | 판정된 쇼핑 방식(11/27). place_rules 도 이 값으로 정해진다(아래 2-6) |
 | `place_rules` | `resolve_client`, `get_client_profile`, `save_client_profile`, `record_item(found)` | `places` 에 쿠팡이 있으면: 쿠팡 검색이 켜져 있으면(키 둘 + `COUPANG_PARTNERS_VERIFIED=1`) `COUPANG_SEARCH_FIRST_NOTE`(coupang_search 먼저), 아니면 옛 `COUPANG_FIRST_NOTE`(쿠팡 검색어 줄을 답 맨 앞에). 네이버가 있으면 `NAVER_FIRST_NOTE`(웹 검색 후보 중 smartstore.naver.com·brand.naver.com 상품 페이지를 앞에). 둘 다면 쿠팡이 먼저. 해당 없으면 칸 자체가 없음 |
 | `items[].confirm_phrase` | 프로필 보기(파일에는 저장 안 함). 12/1 부터 chosen item 에만 붙는다 | chosen → "지난번 ○○ 맞으세요?" / found+same → "지난번에 찾아 드렸던 ○○ 말씀이세요?" / found+similar → "지난번에 비슷한 걸로 ○○ 등 N개 찾아 드렸어요. 그중에서 고르실래요, 다시 찾아볼까요?" / found+""(옛 기록) → 같은 문장에서 "비슷한 걸로"만 뺌. N 은 같은 날·같은 match 의 found 묶음, ○○ 는 묶음에서 먼저 기록된 것. 1개면 "그걸로 보실래요, 다시 찾아볼까요?" |
@@ -215,7 +216,9 @@ callback `outcome` 값:
   - coupang_only: 쿠팡 검색이 켜져 있으면 `COUPANG_ONLY_NOTE`(웹 검색 없음, 도구에 shop_mode='coupang_only'), 꺼져 있으면 `COUPANG_ONLY_OFF_NOTE`(웹 검색 없이 쿠팡 앱 검색어 줄만). 네이버 규칙은 싣지 않는다(웹 검색을 안 하므로).
   - coupang_plus: 켜져 있으면 `COUPANG_SEARCH_FIRST_NOTE` + `COUPANG_PLUS_NOTE`, 꺼져 있으면 옛 `COUPANG_FIRST_NOTE`. 네이버가 있으면 `NAVER_FIRST_NOTE`.
   - 켜져 있고 쿠팡을 쓰면 `SHOP_MODE_NOTE`: "다른 데서도 찾아줘" / "쿠팡에서만 찾아줘"는 이번 요청에만(도구의 shop_mode 에 그 값), "앞으로", "항상" 같은 말이 있을 때만 저장.
-  - no_coupang·"": 쿠팡 규칙 없음(지금 흐름 그대로).
+  - "": (12/1) 쿠팡 검색이 켜져 있으면 `COUPANG_SEARCH_FIRST_NOTE` + `COUPANG_UNSET_NOTE`(coupang_plus 처럼, 도구에 shop_mode='coupang_plus') + `SHOP_MODE_NOTE`. 프로필이 없는 처음 온 분(resolve_client found=false)도 같다. 꺼져 있으면 쿠팡 규칙 없음(웹 검색만). 12/1 23:00 실사용: 새 프로필 첫 답이 11번가 후보만이었는데 쿠팡 검색 화면에는 로켓배송 10,390원이 있었다.
+  - no_coupang: 쿠팡 규칙 없음(지금 흐름 그대로).
+  - `COUPANG_SEARCH_FIRST_NOTE` 첫 문장은 "주로 사는 곳에 쿠팡이 있다"에서 "쿠팡을 같이 찾는다"로 바뀌었다(아직 안 고른 분에게도 실리므로).
 - `coupang_search(keyword, attempt, shop_mode)`, `coupang_search_link(keyword, shop_mode)`: shop_mode 를 비우면 coupang_plus 로 본다.
   - coupang_only: rules 에 `COUPANG_ONLY_RULES`(웹 검색·웹 후보와 견주기 안 함, 브랜드 물건의 로켓 아닌 후보는 해외 판매 표시가 있으면 빼고 없으면 "판매자와 배송을 들어가서 확인해 주세요"를 붙여 그대로), 세 번 다 없으면 `COUPANG_ONLY_STOP_NEXT`(검색 버튼만), 쓸 수 없으면 `COUPANG_ONLY_UNAVAILABLE_NEXT`·`COUPANG_LINK_ONLY_UNAVAILABLE_NEXT`(make_search_links 의 쿠팡 앱 검색어 줄만). 검색 버튼 규칙 `COUPANG_LINK_ONLY_RULES`("아래 버튼", 버튼 하나).
   - coupang_plus: 검색 버튼 규칙 `COUPANG_LINK_RULES`("첫 번째 버튼", 쿠팡 검색 줄을 링크 줄 맨 앞에, 웹 후보 최대 2개).
@@ -352,7 +355,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 
 ```bash
 cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 67 passed
-cd mcp && uv run python -m pytest -q                            # MCP: 138 passed
+cd mcp && uv run python -m pytest -q                            # MCP: 140 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.

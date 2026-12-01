@@ -73,7 +73,7 @@ COUPANG_QUERY_ORDER = ("검색어 순서(한 물건에 coupang_search 최대 3�
                        "특징은 향·라인·시리즈 이름처럼 제품을 가르는 말이다. 용량·색·유통 관련 말(정품, 공식, 유통사 이름)은 넣지 않는다. "
                        "앞에서 쓴 검색어와 같아지거나 넣을 말이 없는 단계는 건너뛴다.")
 # 쿠팡 파트너스 검색이 켜져 있을 때(2026-11-25 사용자 결정).
-COUPANG_SEARCH_FIRST_NOTE = ("주로 사는 곳에 쿠팡이 있다. 후보를 찾을 때 웹 검색보다 먼저 coupang_search 를 부른다. "
+COUPANG_SEARCH_FIRST_NOTE = ("쿠팡을 같이 찾는다. 후보를 찾을 때 웹 검색보다 먼저 coupang_search 를 부른다. "
                              + COUPANG_QUERY_ORDER +
                              " 그 응답의 rules·next_step 을 따른다. 웹 검색은 세 번 다 맞는 것이 없을 때, 또는 브랜드를 짚어 말한 "
                              "물건인데 맞는 쿠팡 후보가 로켓배송이 아닌 것뿐일 때 한다.")
@@ -94,9 +94,17 @@ COUPANG_PLUS_NOTE = ("쇼핑 방식이 '쿠팡과 다른 가게도'다(shop_mode
                      "shop_mode='coupang_plus' 를 넣는다. 쿠팡 상품 후보를 못 내면 쿠팡 검색 버튼을 맨 앞에, 그 아래 웹 후보를 둔다.")
 
 
+# 쇼핑 방식을 아직 모르는 분(shop_mode "", 처음 온 분 포함)도 쿠팡을 같이 찾는다(의뢰인 결정, 2026-12-01).
+# 12/1 23:00 실사용: 새 프로필의 첫 답이 11번가 후보만이었는데, 쿠팡 검색 화면에는 로켓배송 10,390원이 있었다(11번가 11,920원 + 배송비).
+# 쿠팡이 늘 최적은 아니지만 최저가가 쿠팡에 있을 때 놓치지 않으려는 것이다. 쿠팡 검색이 꺼져 있으면 지금처럼 웹 검색만.
+COUPANG_UNSET_NOTE = ("쇼핑 방식을 아직 모른다(shop_mode=\"\"). '쿠팡과 다른 가게도'(coupang_plus)처럼 찾는다: "
+                      "coupang_search·coupang_search_link 에 shop_mode='coupang_plus' 를 넣는다. 쿠팡 상품 후보를 못 내면 "
+                      "쿠팡 검색 버튼을 맨 앞에, 그 아래 국내 웹 후보를 둔다.")
+
+
 def _place_rules(profile: dict[str, Any] | None) -> list[str]:
     rules = []
-    mode = profiles.effective_shop_mode(profile)
+    mode = profiles.effective_shop_mode(profile)   # 프로필이 없으면(처음 온 분) ""
     enabled = coupang_partners.is_enabled()
     if mode == "coupang_only":
         rules.append(COUPANG_ONLY_NOTE if enabled else COUPANG_ONLY_OFF_NOTE)
@@ -104,9 +112,11 @@ def _place_rules(profile: dict[str, Any] | None) -> list[str]:
         rules.append(COUPANG_SEARCH_FIRST_NOTE if enabled else COUPANG_FIRST_NOTE)
         if enabled:
             rules.append(COUPANG_PLUS_NOTE)
+    elif mode == "" and enabled:                    # 꺼져 있으면 지금처럼 쿠팡 규칙 없음(웹 검색만)
+        rules += [COUPANG_SEARCH_FIRST_NOTE, COUPANG_UNSET_NOTE]
     if mode != "coupang_only" and profiles.has_naver(profile):   # 쿠팡만이면 웹 검색을 하지 않으니 네이버 규칙도 없다
         rules.append(NAVER_FIRST_NOTE)
-    if mode in ("coupang_only", "coupang_plus") and enabled:
+    if mode in ("coupang_only", "coupang_plus", "") and enabled:
         rules.append(SHOP_MODE_NOTE)
     return rules
 
@@ -246,6 +256,8 @@ def record_item(client_id: str, status: str, name: str, brand: str = "", options
         return {"recorded": False, "error": str(e), "ask_payment": False, "answer_note": ANSWER_NOTE}
     _record_log.info("path=record_item outcome=%s status=%s", "merged" if merged else "recorded", item["status"])
     out = {"recorded": True, "item": item, "ask_payment": ask_payment, "answer_note": ANSWER_NOTE}
+    if item["status"] == "found":   # 쿠팡을 거치지 않는 답(웹 후보)에도 후보 줄 규칙을 싣는다(12/1)
+        out["line_note"] = CANDIDATE_LINE_RULE
     if ask_payment:  # 11/20 실사용: 후보를 기록하고도 답에 결제 질문만 써서 후보가 사라졌다
         out["ask_payment_note"] = ASK_PAYMENT_NOTE
     if status == "found":
@@ -751,7 +763,8 @@ CHECK_CANDIDATES_NOTE = (
     "글자 그대로 쓴다. say 에 없는 재고·배송비 말을 따로 덧붙이지 않는다(검색 결과에서 본 배송비는 candidates 의 "
     "shipping_fee_krw 로 넘기면 say 에 들어간다). verdict=overseas 는 다른 후보가 없을 때만 show=true 이고, say 가 "
     "'해외배송'으로 시작한다. 국내 후보(ok·unverified)가 하나도 없고 overseas 만 있으면 attempt=1 에서는 찾은 것으로 치지 않고 "
-    "SKILL 3-c 대로 검색어를 바꿔 한 번 더 찾아 attempt=2 로 부른다. 쿠팡 검색 버튼이 있는 답에서는 overseas 후보를 내지 않는다. drop_* 은 후보로 내지 않고, drop_reason 이 있으면 후보 목록 아래에 "
+    "SKILL 3-c 대로 검색어를 바꿔 한 번 더 찾아 attempt=2 로 부른다. 쿠팡 검색 버튼이 있는 답에서는 overseas 후보를 내지 않는다. "
+    + CANDIDATE_LINE_RULE + " drop_* 은 후보로 내지 않고, drop_reason 이 있으면 후보 목록 아래에 "
     "'✗ 쇼핑몰이름: drop_reason' 한 줄로 이유를 남긴다.")
 # 탈락 이유 한 줄(SOUL "탈락한 것도 이유를 한 줄 남긴다"). 쿠팡·크라우드펀딩·잘못된 주소는 후보가 아니라 이유를 남기지 않는다.
 DROP_REASONS = {"drop_sold_out": "품절이에요", "drop_profile": "피하시는 조건에 해당해요",

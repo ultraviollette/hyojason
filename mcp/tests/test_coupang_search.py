@@ -576,8 +576,9 @@ def test_place_rules_by_shop_mode_when_search_is_on(monkeypatch) -> None:
     assert plus["place_rules"] == [server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.SHOP_MODE_NOTE]
     none = server.save_client_profile("kakao", "u3", payment_places=["쿠팡"], shop_mode="no_coupang")
     assert "place_rules" not in none
-    fresh = server.save_client_profile("kakao", "u4", display_name="어머니")                  # 아직 안 고름: 지금 흐름
-    assert fresh["shop_mode"] == "" and "place_rules" not in fresh
+    fresh = server.save_client_profile("kakao", "u4", display_name="어머니")                  # 아직 안 고름(12/1): 쿠팡도 같이
+    assert fresh["shop_mode"] == "" and fresh["place_rules"] == [
+        server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_UNSET_NOTE, server.SHOP_MODE_NOTE]
     assert "이번 요청에만" in server.SHOP_MODE_NOTE and "'앞으로', '항상'" in server.SHOP_MODE_NOTE
 
 
@@ -640,3 +641,32 @@ def test_search_button_answer_has_domestic_web_candidates_only_12_01() -> None:
     assert "웹 후보 없이 쿠팡 검색 버튼만" in plus and server.COUPANG_LINK_ONLY_FIRST_LINE in plus
     assert "해외배송·해외직구·구매대행은 넣지 않는다" in server.COUPANG_STOP_NEXT
     assert "attempt=2" in server.CHECK_CANDIDATES_NOTE and "overseas 후보를 내지 않는다" in server.CHECK_CANDIDATES_NOTE
+
+
+# ---------- 쇼핑 방식을 아직 모르는 분도 쿠팡을 같이 찾기(12/1) ----------
+
+def test_unset_shop_mode_searches_coupang_like_plus(monkeypatch) -> None:
+    """12/1 23:00 실사용: 새 프로필 첫 답이 11번가만이었고 쿠팡 검색 화면에는 로켓배송 10,390원이 있었다."""
+    assert server.resolve_client("kakao", "nobody")["found"] is False
+    assert "place_rules" not in server.resolve_client("kakao", "nobody")                 # 쿠팡 검색이 꺼져 있으면 지금처럼
+    fresh = server.save_client_profile("kakao", "u5", display_name="어머니")
+    assert "place_rules" not in fresh
+    monkeypatch.setenv("COUPANG_ACCESS_KEY", "a")
+    monkeypatch.setenv("COUPANG_SECRET_KEY", "s")
+    monkeypatch.setenv("COUPANG_PARTNERS_VERIFIED", "1")
+    unset_rules = [server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_UNSET_NOTE, server.SHOP_MODE_NOTE]
+    assert server.resolve_client("kakao", "nobody")["place_rules"] == unset_rules           # 처음 온 분(프로필 없음)
+    assert server.resolve_client("kakao", "u5")["place_rules"] == unset_rules
+    assert "shop_mode='coupang_plus'" in server.COUPANG_UNSET_NOTE and "맨 앞" in server.COUPANG_UNSET_NOTE
+    plus = server.save_client_profile("kakao", "u6", shop_mode="coupang_plus")["place_rules"]
+    assert plus[0] == unset_rules[0] and plus[-1] == unset_rules[-1]                        # 같은 검색 규칙·같은 도구 값
+    assert "place_rules" not in server.save_client_profile("kakao", "u7", shop_mode="no_coupang")   # 고른 분은 그대로
+
+
+def test_ask_payment_comes_with_single_coupang_record_and_line_note() -> None:
+    cid = server.save_client_profile("kakao", "u8")["client_id"]
+    r = server.record_item(cid, "found", "아이마스크", brand="메구리즘", seller="쿠팡", match="same")   # 쿠팡 후보만 드린 답
+    assert r["ask_payment"] is True and r["ask_payment_note"] == server.ASK_PAYMENT_NOTE
+    assert r["line_note"] == server.CANDIDATE_LINE_RULE                                    # 후보 줄 규칙을 도구 응답으로
+    assert "line_note" not in server.record_item(cid, "chosen", "아이마스크", brand="메구리즘", seller="쿠팡")
+    assert server.CANDIDATE_LINE_RULE in server.CHECK_CANDIDATES_NOTE                     # 웹 후보 확인 응답에도
