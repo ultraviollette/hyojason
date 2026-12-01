@@ -614,3 +614,16 @@ def test_payment_question_text_and_note() -> None:
     assert server.PAYMENT_QUESTION == "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
     note = server.ASK_PAYMENT_NOTE
     assert server.PAYMENT_QUESTION in note and "no_coupang" in note and "coupang_only" in note and "coupang_plus" in note
+
+
+def test_rules_forbid_extra_words_12_01() -> None:
+    """12/1 실사용: '유자향은 검색에 안 나왔고', '가장 싼 쪽이에요', '검색 결과에 12,500원', '메구리즘 멕리듬', 이모지."""
+    assert server.CANDIDATE_LINE_RULE in server.COUPANG_RULES
+    for rules in (server.COUPANG_LINK_RULES, server.COUPANG_LINK_ONLY_RULES):
+        text = " ".join(rules)
+        assert server.CANDIDATE_LINE_RULE in rules
+        assert "무엇이 나왔고 안 나왔는지 말하지 않는다" in text and "표기 안내 한 줄" in text
+        assert "'가장 싸다', '제일 싸요'라고 말하지 않는다" in text
+    r = server.CANDIDATE_LINE_RULE
+    assert "'검색 결과에 …원'이라고 쓰지 않는다" in r and "브랜드 표기를 둘 붙여 쓰지 않는다" in r and "이모지를 쓰지 않는다" in r
+    assert "고른 이유·권유·평가" in r
