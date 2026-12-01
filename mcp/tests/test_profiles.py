@@ -494,3 +494,56 @@ def test_confirm_note_is_in_replies_when_there_are_items() -> None:
     server.record_item(cid, "found", "털 귀마개", match="similar")
     note = server.resolve_client("kakao", KAKAO_ID)["confirm_note"]
     assert "첫 글자부터" in note and "프로필" in note and "해요체" in note
+
+
+# ---------- 합치기 조건에 판매처(12/1) ----------
+# 실사용: 같은 날 "메구리즘 유자향"을 다시 찾으면서 11번가 found 가 겐키몰(해외배송)의 판매처·주소·가격으로 덮였다.
+
+def _items(cid):
+    return profiles.get_profile(cid)["items"]
+
+
+def test_same_thing_from_different_sellers_stays_two_rows() -> None:
+    cid = server.save_client_profile("kakao", KAKAO_ID)["client_id"]
+    opts = {"향": "유자", "매수": "12매"}
+    a = server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", options=opts, seller="11번가",
+                           seen_price_krw=12500, url="https://www.11st.co.kr/products/1", match="same")
+    b = server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", options=opts, seller="겐키몰",
+                           seen_price_krw=17900, url="https://genki.test/p/9", match="same")
+    items = _items(cid)
+    assert len(items) == 2 and [x["seller"] for x in items] == ["겐키몰", "11번가"]
+    assert items[1]["url"] == "https://www.11st.co.kr/products/1" and items[1]["seen_price_krw"] == 12500   # 덮이지 않음
+    assert a["recorded"] and b["recorded"]
+
+
+def test_same_seller_same_thing_is_one_row_with_new_values() -> None:
+    cid = server.save_client_profile("kakao", KAKAO_ID)["client_id"]
+    server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", seller="11번가", seen_price_krw=12500,
+                       url="https://www.11st.co.kr/products/1", match="same")
+    server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", seller="11번가", seen_price_krw=11900,
+                       url="https://www.11st.co.kr/products/2", match="same")
+    items = _items(cid)
+    assert len(items) == 1 and items[0]["seen_price_krw"] == 11900 and items[0]["url"].endswith("/2")
+
+
+def test_coupang_record_twice_is_one_row_and_empty_seller_still_merges() -> None:
+    cid = server.save_client_profile("kakao", KAKAO_ID)["client_id"]
+    server.record_item(cid, "found", "쌀 소면", seller="쿠팡")
+    server.record_item(cid, "found", "쌀 소면", seller="쿠팡")
+    assert len(_items(cid)) == 1
+    server.record_item(cid, "found", "핸드크림", brand="록시땅", seller="")                    # 한쪽이 비어 있으면 합친다
+    server.record_item(cid, "found", "핸드크림", brand="록시땅", seller="쿠팡")
+    rows = [x for x in _items(cid) if x["name"] == "핸드크림"]
+    assert len(rows) == 1 and rows[0]["seller"] == "쿠팡"
+
+
+def test_found_from_other_seller_does_not_fill_chosen_url() -> None:
+    cid = server.save_client_profile("kakao", KAKAO_ID)["client_id"]
+    server.record_item(cid, "chosen", "증기 아이마스크", brand="메구리즘", seller="11번가")                 # 주소 없는 고르심
+    server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", seller="겐키몰", url="https://genki.test/p/9")
+    chosen = [x for x in _items(cid) if x["status"] == "chosen"]
+    assert len(chosen) == 1 and chosen[0]["url"] == ""                                              # 다른 가게 주소로 안 채움
+    assert len(_items(cid)) == 2                                                                    # 겐키몰 found 는 따로
+    server.record_item(cid, "found", "증기 아이마스크", brand="메구리즘", seller="11번가", url="https://www.11st.co.kr/products/1")
+    chosen = [x for x in _items(cid) if x["status"] == "chosen"]
+    assert chosen[0]["url"] == "https://www.11st.co.kr/products/1" and len(_items(cid)) == 2        # 같은 가게면 채움

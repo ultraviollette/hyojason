@@ -361,7 +361,13 @@ def _clean_url(v: Any) -> str:
 
 
 def _same_item(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    return (a["date"], a["brand"], a["name"], a["options"]) == (b["date"], b["brand"], b["name"], b["options"])
+    """같은 날·같은 브랜드·이름·옵션이고 판매처가 다르지 않으면 같은 기록이다.
+    판매처는 둘 다 적혀 있고 서로 다를 때만 다른 기록으로 본다(한쪽이 비어 있으면 합친다).
+    12/1 실사용: 같은 날 같은 물건을 다시 찾으면서 11번가 found 가 겐키몰(해외배송)의 판매처·주소·가격으로 덮였다."""
+    if (a["date"], a["brand"], a["name"], a["options"]) != (b["date"], b["brand"], b["name"], b["options"]):
+        return False
+    sa, sb = a.get("seller", ""), b.get("seller", "")
+    return not (sa and sb and sa != sb)
 
 
 def _trim_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -377,8 +383,9 @@ def record_item(client_id: str, *, status: str, name: str, brand: str = "", opti
                 seller: str = "", seen_price_krw: int | None = None, url: str = "", match: str = "",
                 today: str | None = None) -> tuple[dict[str, Any], bool, bool]:
     """찾아 드린(found)·고르신(chosen) 물건을 정해진 칸으로 남긴다. 반환: (남긴 항목, ask_payment, 합쳤는지).
-    합쳤는지: 같은 날 같은 브랜드·이름·옵션의 기록이 이미 있어 새 줄을 만들지 않았으면 True(로그용).
+    합쳤는지: 같은 날 같은 브랜드·이름·옵션(판매처가 다르지 않은) 기록이 이미 있어 새 줄을 만들지 않았으면 True(로그용).
     chosen 은 같은 날 같은 브랜드·이름·옵션의 found 가 있으면 그 항목을 chosen 으로 바꾼다(두 줄로 남지 않게).
+    판매처가 둘 다 적혀 있고 다르면 다른 기록이다(_same_item).
     ask_payment: 결제 방식을 아직 모르고(payment.by 비어 있음) 한 번도 묻지 않았을 때(asked_on 비어 있음)
     found 를 기록하는 첫 호출에서만 True 이고, 그 순간 asked_on 에 한국 날짜를 채운다. 그래서 한 답에서 후보를
     여러 개 기록해도, 대화가 새로 시작돼도, 사용자가 답하지 않아도 평생 한 번만 True 가 나온다."""
@@ -396,8 +403,10 @@ def record_item(client_id: str, *, status: str, name: str, brand: str = "", opti
     items = cur["items"]
     match = next((i for i, x in enumerate(items) if _same_item(x, item)), None)
     if match is not None and items[match]["status"] == "chosen" and item["status"] == "found":
+        # 주소가 없던 고르신 기록에는 주소만 채운다. 판매처가 둘 다 적혀 있고 다르면 _same_item 에서 이미 다른 기록이라
+        # 여기 오지 않는다(다른 가게 주소가 고르신 물건의 주소가 되지 않는다).
         if item["url"] and not items[match]["url"]:
-            items[match]["url"] = item["url"]   # 주소가 없던 고르신 기록에는 주소만 채운다
+            items[match]["url"] = item["url"]
         item = items[match]              # 이미 고르신 물건을 다시 찾아 드림: 고르신 기록을 그대로 둔다
     else:
         if match is not None:            # 같은 물건은 한 줄로: found→chosen 전환, 같은 상태면 최신으로 올림

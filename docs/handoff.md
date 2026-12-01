@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
+| (이번 커밋) | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
+| 7894e71 | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
 | 63ee6ee | 12/1 모델 교체(claude-sonnet-5-5) 뒤 규칙에 없는 말을 보탠 일 반영: 후보 줄 규칙(CANDIDATE_LINE_RULE), 쿠팡 검색 버튼 답에서 쿠팡 결과·"가장 싸다" 말하지 않기, 이모지 금지 |
 | f2ea025 | 11/27 쇼핑 방식(shop_mode): 결제 질문에서 쿠팡만 / 다른 데서도 / 쿠팡 안 씀을 고르게, 쿠팡만이면 웹 검색 없음, 쿠팡과 다른 가게도면 쿠팡 검색 버튼을 맨 앞에 |
 | 507181d | 11/26 영어 작업 보고가 나간 일 반영: record_item 응답에 answer_note, 쿠팡 기록은 물건 하나에 한 건, 브릿지 사용자용 아닌 답 막기·Hermes 응답 모양 로그, record_item 로그 |
@@ -139,7 +140,9 @@ callback `outcome` 값:
 - 로그(stderr, 11/26): 호출마다 `path=record_item outcome=<recorded|merged|rejected_coupang_url|rejected> status=<found|chosen|?>`. 이름·주소·사용자 ID 는 남기지 않는다. merged 는 같은 날 같은 브랜드·이름·옵션 기록에 합친 것.
 - 쿠팡 후보를 드린 답은 물건 하나에 한 건만(규칙으로만, 코드로 합치지 않음. 같은 날 다른 물건이 한 줄로 뭉치면 안 되므로): name 은 사용자가 말한 말 그대로, brand 는 사용자가 말했을 때만, seller='쿠팡', url·가격 없음. 웹 후보는 후보마다 기록한다.
   - 11/26 실사용: "쌀 소면 찾아줘" 한 번에 쿠팡 후보마다 found 가 남았다(name "옛날 국수 쌀소면" / "국산쌀소면" / "쌀 소면", seller 쿠팡, url·가격 없음, match same, 그 뒤 네 번째 기록). url·가격은 비었지만 name 에 쿠팡 상품명에서 온 말이 들어갔다.
-- 같은 날·같은 브랜드·이름·옵션이면 한 줄로 합친다. found 를 chosen 으로 남기면 그 줄이 chosen 으로 바뀐다. 빈 값은 옛 값을 지킨다.
+- 같은 날·같은 브랜드·이름·옵션이면 한 줄로 합친다. 단, 판매처(seller)가 둘 다 적혀 있고 서로 다르면 다른 줄로 남긴다(12/1). 한쪽이 비어 있으면 합친다. found 를 chosen 으로 남기면 그 줄이 chosen 으로 바뀐다. 빈 값은 옛 값을 지킨다.
+  - 같은 판매처·같은 물건을 다시 찾으면 지금처럼 새 값(url·가격·match)으로 바꾸고 맨 앞으로 올린다. 쿠팡 기록(seller 쿠팡, url 없음)은 두 번 불러도 한 줄.
+  - 옛 줄이 chosen 이고 새 것이 found 면 chosen 을 그대로 두고 url 이 비어 있을 때만 채운다. 판매처가 다른 found 는 같은 기록이 아니므로 chosen 의 url 을 채우지 않는다.
 - 도구가 돌려주는 items 는 chosen 전부와 최근 found 10건이다(`items_omitted` 로 뺀 건수를 알림).
 - 쿠팡 파트너스 API 데이터는 약관상 저장·복제 금지다. `record_item` 은 호스트가 `link.coupang.com` 인 주소(/re/·/a/ 모두)를 받으면 저장하지 않고 거절한다(`COUPANG_RECORD_ERROR`: "name 에는 사용자가 말한 종류를, seller 에는 쿠팡을 넣어 다시 기록"). 거절은 칸 검사에서 나므로 `asked_on` 이 채워지지 않고, 결제 질문은 재호출 때 한 번 나간다. 쿠팡 기록에는 url 이 없어 1-d(재검색 없이 돌려주기) 대상이 아니다.
 
@@ -335,7 +338,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 
 ```bash
 cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 59 passed
-cd mcp && uv run python -m pytest -q                            # MCP: 135 passed
+cd mcp && uv run python -m pytest -q                            # MCP: 139 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.
@@ -392,7 +395,11 @@ cd mcp && uv run python -m pytest -q                            # MCP: 135 passe
 - (11/27) Hermes reasoning 설정에 대한 근거는 저장소 문서에 없다. 건드리지 않는다.
 - (12/1) 모델을 claude-sonnet-5-5 로 바꾼 뒤(옛 모델 11/30 종료) 답이 빨라졌는데 규칙에 없는 말을 보탰다. 실사용 "메구리즘 유자향"(coupang_plus): "유자향은 검색에 안 나왔고 무향만 보였어요"라고 했지만 쿠팡 검색 화면 맨 위에 로켓배송 유자향 12개입 10,390원이 있었다. "가장 싼 쪽이에요"·"많이 쓰시면 3팩이 나아요"·"검색 결과에 12,500원"·"메구리즘 멕리듬", 쌀 소면 답의 "🔎". 규칙 문장으로 막았다. 실사용으로 본다.
 - (12/1 21:03, 63ee6ee) coupang_plus "메구리즘 유자향" 22초: coupang_search 3번 → coupang_search_link → check_candidates n=1(overseas=1) → record_item merged. 웹 검색을 한 번만 하고 해외배송 후보 하나(겐키몰 17,900원 + 배송비 6,900원)로 멈췄다. 같은 날 20:51 에는 11번가 12매 12,500원을 찾았다. 규칙(WEB_DOMESTIC_ONLY, COUPANG_STOP_NEXT, CHECK_CANDIDATES_NOTE, SKILL 3-b 5단계·3-c)으로 막았다.
-- (12/1) record_item 합치기(merged)의 동작: 같은 날·브랜드·이름·옵션이면 한 줄로 합치는데, 새 값이 비어 있지 않으면 seller·url·seen_price_krw·match 를 새 값으로 덮고 그 줄을 맨 앞으로 올린다. 그래서 같은 날 11번가 found 가 나중의 겐키몰 found 로 바뀌었을 수 있다. 기존 줄이 chosen 이고 새 것이 found 면 chosen 을 그대로 두고 url 이 비어 있을 때만 채운다. 고칠지는 정하지 않았다.
+- (12/1, 정리됨) record_item 합치기가 같은 날 11번가 found 를 겐키몰 found 의 판매처·주소·가격으로 덮은 일은 합치기 조건에 판매처를 더해 고쳤다(2-2 items).
+- (12/1) 같은 물건의 기록이 판매처별로 여러 줄일 때(코드는 고르지 않는다. 확인만 함):
+  - match=same: 줄마다 confirm_phrase 가 붙지만 문장에 판매처가 없어 글자가 똑같다("지난번에 찾아 드렸던 메구리즘 증기 아이마스크 유자 말씀이세요?"). 어느 줄로 물을지, 맞다고 하신 뒤 1-d 에서 어느 줄의 url 을 드릴지는 에이전트가 고른다(items 는 최신이 앞).
+  - match=similar·"": 같은 날·같은 match 의 found 를 한 묶음으로 세므로 판매처별 줄이 각각 1개로 세진다("ELO 텀블러 등 2개"). 이름은 묶음에서 먼저 기록된 줄.
+  - 고르실 때 record_item(chosen)을 seller 없이 부르면 같은 물건의 줄 중 맨 앞(최신) 줄이 chosen 이 된다. 시험에서는 해외배송(겐키몰) 줄이 chosen 이 됐다. seller 를 넣어 부르면 그 판매처 줄이 바뀐다. 고칠지 정하지 않았다.
 - (12/1) 이모지 규칙은 그전까지 SOUL·SKILL 에 없었다. 브릿지의 즉시 응답 `QUICK_ACK` 에는 🐾 가 있다(에이전트 글이 아니라 브릿지 문구라 그대로 둠).
 
 ## 8. 정해진 것 (2026-11-20)
