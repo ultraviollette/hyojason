@@ -29,6 +29,7 @@ kakao-bridge/node_modules/
 kakao-bridge/.wrangler/
 kakao-bridge/dist/
 kakao-bridge/.dev.vars
+.wrangler/
 
 # os / editor
 .DS_Store
