@@ -451,7 +451,7 @@ def _quick(label: str) -> dict[str, str]:
 def quick_replies_for(text: str) -> list[dict[str, str]]:
     """답 내용을 보고 바로가기 버튼을 정한다. 에이전트 글은 바꾸지 않는다.
     - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
-    - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 더한다
+    - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더한다(카드 버튼 순서와 같게)
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
     - 그 밖의 답: 붙이지 않는다"""
@@ -464,9 +464,8 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
         return [_quick(QUICK_YES), _quick(QUICK_NEW)] if _CONFIRM_Q.match(first) else []
     numbers = sorted({n for n in (candidate_number(h)[0] for _, h in links) if n})
     search = any(is_coupang_search_link(u) for u, _ in links)
-    labels = [QUICK_CHOOSE.format(n=n) for n in numbers]
-    if search:
-        labels.append(QUICK_COUPANG_CHOSEN)
+    # 순서는 카드 버튼 순서와 같게(12/1 23:20): 쿠팡 검색 버튼이 맨 앞이므로 "쿠팡에서 골랐어요"를 맨 앞에
+    labels = ([QUICK_COUPANG_CHOSEN] if search else []) + [QUICK_CHOOSE.format(n=n) for n in numbers]
     if numbers:
         labels.append(QUICK_OTHER)
     return [_quick(x) for x in labels[:QUICK_MAX]]

@@ -5,7 +5,7 @@
   make_search_links        정확한 상품명 → 네이버쇼핑 검색 링크 + 쿠팡 앱 검색어 (페이지는 읽지 않음)
   search_products          provider 구조: 네이버 (키 있을 때만, 2026-07-31 종료). 없으면 웹 검색 안내
   coupang_search           쿠팡 파트너스 검색 → 같은 상품(pageKey) 묶음 + 답 규칙 (주로 사는 곳에 쿠팡이 있는 분만)
-  coupang_search_link      쿠팡 검색 화면 → 파트너스 주소(deeplink). 쿠팡 상품 후보를 못 낸 답의 마지막 버튼
+  coupang_search_link      쿠팡 검색 화면 → 파트너스 주소(deeplink). 쿠팡 상품 후보를 못 낸 답의 쿠팡 검색 버튼
   check_product            사용자가 보낸 링크 하나를 읽고 Jev 게이트(재고·국내발송·기한·금지조건) 통과 여부
   check_candidates         웹 검색 후보 최대 3개를 동시에 읽고 낼지(show)·붙일 말(say)을 정함
   record_item              찾아 드린(found)·고르신(chosen) 물건 기록 (칸·50건 상한을 코드로 강제)
@@ -367,8 +367,10 @@ COUPANG_RULES = [
 # 쿠팡 검색 화면으로 가는 버튼을 드린다(사용자 결정).
 # 쇼핑 방식별(2026-11-27): coupang_plus(기본)는 쿠팡 검색 버튼이 맨 앞(1번 버튼), coupang_only 는 버튼 하나뿐.
 # 브릿지는 버튼 순서를 바꾸지 않는다(글에 주소가 나온 순서대로 앞 3개). 그래서 링크 줄 순서를 규칙으로 정한다.
-COUPANG_LINK_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요."
-COUPANG_LINK_ONLY_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요."
+# 12/1 23:20 실사용: 쿠팡 검색 버튼이 맨 앞(첫 번째 버튼)이고 웹 후보 버튼이 "1번 11번가에서 보기"라 "첫 번째 버튼"과 "1번"이
+# 부딪혔다. 순서 말을 빼고 버튼 이름으로 가리킨다. 쿠팡만·쿠팡과 다른 가게도·아직 안 고름·버튼 하나뿐 모두 이 한 문장(사용자 결정).
+COUPANG_LINK_FIRST_LINE = "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요."
+COUPANG_LINK_ONLY_FIRST_LINE = COUPANG_LINK_FIRST_LINE
 _LINK_COMMON = [
     "답의 맨 첫 줄은 disclosure 문장을 글자 그대로 쓴다(이 답에는 link.coupang.com 주소가 있다). 다른 어떤 말보다 앞에 둔다.",
     "이 버튼에는 가격·상품명을 붙이지 않는다. url 은 글자 하나 바꾸지 않는다(카카오에서 '쿠팡에서 찾아보기' 버튼이 된다).",
@@ -384,11 +386,11 @@ WEB_DOMESTIC_ONLY = ("웹 후보는 국내 후보(check_candidates 의 verdict �
                      "(verdict=overseas)는 show 와 상관없이 넣지 않는다. 웹 검색에서 국내 후보를 하나도 못 찾았으면(해외배송 후보만 있는 "
                      "경우 포함) 찾은 것으로 치지 않고, 검색어를 바꿔 한 번 더 찾는다(이 답에서는 추가 한 번까지만, check_candidates 는 "
                      "attempt=2). 그래도 국내 후보가 없으면 웹 후보 없이 쿠팡 검색 버튼만 드리고, 안내는 "
-                     f"'{COUPANG_LINK_ONLY_FIRST_LINE}'로 한다.")
+                     f"\"{COUPANG_LINK_ONLY_FIRST_LINE}\"로 한다.")
 COUPANG_LINK_RULES = [
     _LINK_COMMON[0],
-    f"쿠팡 이야기는 '{COUPANG_LINK_FIRST_LINE}'로 한다(국내 웹 후보가 없어 버튼이 하나뿐이면 "
-    f"'{COUPANG_LINK_ONLY_FIRST_LINE}'). '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    f"쿠팡 이야기는 \"{COUPANG_LINK_FIRST_LINE}\"로 한다(국내 웹 후보가 없어 버튼이 하나뿐이어도 같다). "
+    "'첫 번째 버튼', '아래 버튼'처럼 순서로 가리키지 않는다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
     WEB_DOMESTIC_ONLY,
     "쿠팡 검색 링크 줄은 링크 줄 맨 앞에 번호 없이 '쿠팡 검색: url' 로 쓴다(1번 버튼이 된다). 그 아래에 웹 후보 링크 줄을 둔다.",
     "웹 후보는 최대 2개. 버튼은 쿠팡 검색 버튼과 합쳐 3개까지다.",
@@ -396,7 +398,8 @@ COUPANG_LINK_RULES = [
 ]
 COUPANG_LINK_ONLY_RULES = [
     _LINK_COMMON[0],
-    f"쿠팡 이야기는 '{COUPANG_LINK_ONLY_FIRST_LINE}'로 한다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    f"쿠팡 이야기는 \"{COUPANG_LINK_ONLY_FIRST_LINE}\"로 한다. '첫 번째 버튼', '아래 버튼'처럼 순서로 가리키지 않는다. "
+    "'쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
     "쇼핑 방식이 '쿠팡만'이라 웹 검색을 하지 않는다. 버튼은 이 쿠팡 검색 버튼 하나다. 링크 줄은 번호 없이 '쿠팡 검색: url' 한 줄.",
     *_LINK_COMMON[1:],
 ]
@@ -414,15 +417,15 @@ COUPANG_RETRY_NEXT = ("쿠팡에서 맞는 상품을 아직 못 찾았다. 아�
 COUPANG_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
                      "먼저 coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, 용량·색·유통 관련 말 제외, shop_mode='coupang_plus')를 "
                      "한 번 부르고, 그다음 웹 검색(SKILL 3-b)으로 찾는다(시간이 모자라도 쿠팡 검색 버튼은 남도록). status=ok 면 그 응답의 "
-                     "rules 대로 답한다(첫 줄 대가성 문구, '" + COUPANG_LINK_FIRST_LINE + "', 쿠팡 검색 버튼이 맨 앞, 국내 웹 후보 최대 2개). "
+                     "rules 대로 답한다(첫 줄 대가성 문구, \"" + COUPANG_LINK_FIRST_LINE + "\", 쿠팡 검색 버튼이 맨 앞, 국내 웹 후보 최대 2개). "
                      "웹 후보는 국내 후보만이고 해외배송·해외직구·구매대행은 넣지 않는다. 국내 후보를 못 찾았으면 검색어를 바꿔 한 번 더 "
-                     "찾고(추가 한 번까지만), 그래도 없으면 웹 후보 없이 쿠팡 검색 버튼만 드린다('" + COUPANG_LINK_ONLY_FIRST_LINE + "'). "
+                     "찾고(추가 한 번까지만), 그래도 없으면 웹 후보 없이 쿠팡 검색 버튼만 드린다(안내는 같은 문장). "
                      "unavailable 이면 버튼 없이 답을 '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'로 시작하고 대가성 문구는 넣지 않는다. "
                      "쿠팡 검색어 줄은 드리지 않는다.")
 COUPANG_ONLY_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
                           "쇼핑 방식이 '쿠팡만'이라 웹 검색은 하지 않는다. coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, "
                           "용량·색·유통 관련 말 제외, shop_mode='coupang_only')를 한 번 부르고, status=ok 면 그 응답의 rules 대로 답한다"
-                          "(첫 줄 대가성 문구, '" + COUPANG_LINK_ONLY_FIRST_LINE + "', 버튼은 쿠팡 검색 하나). unavailable 이면 그 응답의 next_step 을 따른다.")
+                          "(첫 줄 대가성 문구, \"" + COUPANG_LINK_ONLY_FIRST_LINE + "\", 버튼은 쿠팡 검색 하나). unavailable 이면 그 응답의 next_step 을 따른다.")
 # 쿠팡만인 분의 고르는 규칙(사용자 결정 ③, 2026-11-27). 웹 후보가 없어 값으로 견줄 수 없다.
 COUPANG_ONLY_RULES = [
     "쇼핑 방식이 '쿠팡만'이다(shop_mode=coupang_only). 이 규칙이 위의 웹 검색 규칙보다 먼저다: 웹 검색을 하지 않고, 웹 후보와 견주지 않는다.",

@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 쇼핑 방식을 아직 모르는 분(shop_mode "")도 coupang_plus 처럼 쿠팡을 같이 찾기, 후보 줄 규칙을 check_candidates·record_item 응답에도 |
+| (이번 커밋) | 쿠팡 검색 버튼 안내를 버튼 이름으로("'쿠팡에서 찾아보기' 버튼을 누르면…", 순서 말 없앰), 바로가기 순서를 카드 버튼 순서와 같게 |
+| d40b5c8 | 쇼핑 방식을 아직 모르는 분(shop_mode "")도 coupang_plus 처럼 쿠팡을 같이 찾기, 후보 줄 규칙을 check_candidates·record_item 응답에도 |
 | 549dfcc | 결제 질문을 쇼핑 방식 질문 하나로("쿠팡에서만 사세요, 다른 데서도 사세요?") + 바로가기 3개, 확인 질문은 chosen 에만(found 에는 confirm_phrase 없음, found_note) |
 | cd680ab | 카카오 바로가기 버튼(quickReplies): "N번으로 할게요"·"다른 걸로 찾아줘"·"쿠팡에서 골랐어요"·"네, 그거요"·"새로 찾아줘", SKILL 7-a |
 | 1bee603 | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
@@ -115,7 +116,7 @@ callback `outcome` 값:
 - 왜: 사용자는 무엇을 골랐는지 글로 알려 주지 않는다(의뢰인 본인도 한 번도 안 함). chosen 기록이 쌓이지 않고 보여 주기만 한 found 가 확인 질문에 쓰였다. 한 번 눌러서 알려 주게 한다.
 - 브릿지가 답 내용을 보고 `template.quickReplies` 를 붙인다(에이전트 글은 바꾸지 않음). 모두 `action: "message"`, `messageText` = `label`.
   - 번호 붙은 상품 버튼이 있는 답: 버튼이 되는 링크(앞 3개)의 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
-  - "쿠팡에서 찾아보기"(쿠팡 검색 버튼, link.coupang.com/a/)가 있는 답: "쿠팡에서 골랐어요"를 더함. 번호 붙은 후보가 없으면(coupang_only 버튼 하나) 이것 하나만
+  - "쿠팡에서 찾아보기"(쿠팡 검색 버튼, link.coupang.com/a/)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더함(12/1 23:20 뒤, 카드 버튼 순서와 같게: 쿠팡에서 골랐어요 → N번으로 할게요 → 다른 걸로 찾아줘). 번호 붙은 후보가 없으면(coupang_only 버튼 하나) 이것 하나만
   - 확인 질문 답(링크 없음, 첫 줄이 "지난번"으로 시작하고 "말씀이세요?"·"맞으세요?"로 끝남 = confirm_phrase 의 예/아니오 꼴): "네, 그거요", "새로 찾아줘"
   - 쇼핑 방식 질문("쿠팡에서만 사세요")이 있는 답(12/1): "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않음)
   - 비슷한 것 묶음 확인("…고르실래요, 다시 찾아볼까요?"), 번호 없는 링크만 있는 답, 그 밖: 붙이지 않음
@@ -220,8 +221,9 @@ callback `outcome` 값:
   - no_coupang: 쿠팡 규칙 없음(지금 흐름 그대로).
   - `COUPANG_SEARCH_FIRST_NOTE` 첫 문장은 "주로 사는 곳에 쿠팡이 있다"에서 "쿠팡을 같이 찾는다"로 바뀌었다(아직 안 고른 분에게도 실리므로).
 - `coupang_search(keyword, attempt, shop_mode)`, `coupang_search_link(keyword, shop_mode)`: shop_mode 를 비우면 coupang_plus 로 본다.
-  - coupang_only: rules 에 `COUPANG_ONLY_RULES`(웹 검색·웹 후보와 견주기 안 함, 브랜드 물건의 로켓 아닌 후보는 해외 판매 표시가 있으면 빼고 없으면 "판매자와 배송을 들어가서 확인해 주세요"를 붙여 그대로), 세 번 다 없으면 `COUPANG_ONLY_STOP_NEXT`(검색 버튼만), 쓸 수 없으면 `COUPANG_ONLY_UNAVAILABLE_NEXT`·`COUPANG_LINK_ONLY_UNAVAILABLE_NEXT`(make_search_links 의 쿠팡 앱 검색어 줄만). 검색 버튼 규칙 `COUPANG_LINK_ONLY_RULES`("아래 버튼", 버튼 하나).
-  - coupang_plus: 검색 버튼 규칙 `COUPANG_LINK_RULES`("첫 번째 버튼", 쿠팡 검색 줄을 링크 줄 맨 앞에, 웹 후보 최대 2개).
+  - coupang_only: rules 에 `COUPANG_ONLY_RULES`(웹 검색·웹 후보와 견주기 안 함, 브랜드 물건의 로켓 아닌 후보는 해외 판매 표시가 있으면 빼고 없으면 "판매자와 배송을 들어가서 확인해 주세요"를 붙여 그대로), 세 번 다 없으면 `COUPANG_ONLY_STOP_NEXT`(검색 버튼만), 쓸 수 없으면 `COUPANG_ONLY_UNAVAILABLE_NEXT`·`COUPANG_LINK_ONLY_UNAVAILABLE_NEXT`(make_search_links 의 쿠팡 앱 검색어 줄만). 검색 버튼 규칙 `COUPANG_LINK_ONLY_RULES`(버튼 하나).
+  - coupang_plus: 검색 버튼 규칙 `COUPANG_LINK_RULES`(쿠팡 검색 줄을 링크 줄 맨 앞에, 웹 후보 최대 2개).
+  - 안내 문장(12/1 23:20 뒤): 모든 방식에서 하나 "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요."(`COUPANG_LINK_FIRST_LINE` = `COUPANG_LINK_ONLY_FIRST_LINE`). 실사용에서 쿠팡 검색 버튼이 맨 앞이고 웹 후보 버튼이 "1번 11번가에서 보기"라 "첫 번째 버튼"과 "1번"이 부딪혔다. "첫 번째 버튼"·"아래 버튼"·"마지막 버튼"은 쓰지 않는다.
 - 브릿지는 버튼 순서를 바꾸지 않는다(글에 주소가 나온 순서대로 앞 3개). 그래서 순서는 규칙(링크 줄 순서)으로 정한다.
 - 11/26 로그 기준 시간: 쌀 소면 80초(묶기 대기 4초, 쿠팡 검색 결과까지 31초, 고르고 기록까지 25초, 답 쓰기 19초), 쿠팡 API 자체는 1초 미만. coupang_only 에서 웹 검색이 빠지면 쿠팡 후보를 못 낸 답이 50초쯤 빨라질 것으로 본다(의뢰인 추정).
 
@@ -290,7 +292,7 @@ callback `outcome` 값:
   - 11/25 사용자 확인: 이 shortenUrl 은 카카오 인앱 브라우저에서 쿠팡 검색 결과 화면으로 열린다. 상품 주소(7088615161)는 HTTP 200 rCode 400 "url convert failed" 라 상품 주소는 바꾸지 않는다.
 - 키·스위치 없음, 한도(검색과 같은 분당 30회를 같이 씀), 5초 초과, 네트워크 예외, HTTP 오류, rCode≠0, shortenUrl 이 없거나 link.coupang.com 이 아님 → unavailable(예외 없음, 사용자에게 말하지 않음, 버튼 없이 넘어감).
 - 로그: `path=coupang_search_link outcome=<ok|unavailable>`(+ `reason=`). 검색어·주소는 남기지 않는다.
-- 응답 규칙(`COUPANG_LINK_RULES`): 첫 줄 대가성 문구, "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 마지막 버튼을 누르면 쿠팡 검색 화면이 열려요.", 웹 후보 최대 2개 + 쿠팡 검색 버튼 1개, 링크 줄 맨 끝 `쿠팡 검색: url`(가격·상품명 없음), record_item·check_candidates 안 함.
+- 응답 규칙(`COUPANG_LINK_RULES`): 첫 줄 대가성 문구, 안내 문장(아래 2-6, 12/1 뒤 "'쿠팡에서 찾아보기' 버튼을 누르면…"), 웹 후보 최대 2개 + 쿠팡 검색 버튼 1개, 링크 줄 자리는 2-6(coupang_plus 는 맨 앞), 가격·상품명 없음, record_item·check_candidates 안 함. (처음 만들 때는 "마지막 버튼", 링크 줄 맨 끝이었다.)
 - unavailable 이고 세 번 다 못 찾은 답이면 옛 문장 "쿠팡에서는 제가 찾는 방법으로는 못 찾았어요"로 시작(`COUPANG_STOP_NEXT`).
 
 **카카오 브릿지** (`kakao-bridge-vps/server.py`)
@@ -354,7 +356,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 ## 4. 테스트
 
 ```bash
-cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 67 passed
+cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 68 passed
 cd mcp && uv run python -m pytest -q                            # MCP: 140 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.

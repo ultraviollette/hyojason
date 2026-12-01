@@ -902,7 +902,7 @@ SEARCH_SHORT = "https://link.coupang.com/a/bZx9Qk"
 
 
 def test_coupang_search_link_button_label_url_unchanged_and_disclosure_first() -> None:
-    reply = ("쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 마지막 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+    reply = ("쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
              "1) 메구리즘 증기 아이마스크 유자향 12매 · 지금 약 12,500원\n"
              "1번 11번가: https://www.11st.co.kr/products/1\n"
              f"쿠팡 검색: {SEARCH_SHORT}")
@@ -1025,7 +1025,7 @@ def test_hermes_shape_logged_only_when_flag_file_exists(tmp_path, caplog) -> Non
 
 def test_coupang_plus_search_button_first_keeps_text_order() -> None:
     """coupang_plus: 쿠팡 검색 줄을 링크 줄 맨 앞에 쓰면 1번 버튼이 된다(브릿지는 글의 주소 순서를 그대로 쓴다)."""
-    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
              "1) 메구리즘 증기 아이마스크 유자향 · 12매 · 12,500원\n2) 같은 상품 16매 · 18,000원\n"
              f"쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: https://www.11st.co.kr/products/1\n"
              "2번 G마켓: http://item.gmarket.co.kr/Item?goodscode=2")
@@ -1034,11 +1034,11 @@ def test_coupang_plus_search_button_first_keeps_text_order() -> None:
 
 
 def test_coupang_only_single_search_button() -> None:
-    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
              f"쿠팡 검색: {SEARCH_SHORT}")
     body = kakao_reply_body(reply)
     assert _buttons(body) == [("쿠팡에서 찾아보기", SEARCH_SHORT)]
-    assert _texts(body)[0] == f"{DISCLOSURE}\n\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요."
+    assert _texts(body)[0] == f"{DISCLOSURE}\n\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요."
 
 
 # ---------- 바로가기 버튼(quickReplies, 12/1) ----------
@@ -1068,10 +1068,12 @@ def test_quick_replies_for_numbered_candidates(n) -> None:
 
 
 def test_quick_replies_with_coupang_search_button() -> None:
-    plus = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+    plus = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
             f"1) 텀블러 · 지금 약 12,500원\n\n쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: {P1}")
-    assert _quick_labels(kakao_reply_body(plus)) == ["1번으로 할게요", "쿠팡에서 골랐어요", "다른 걸로 찾아줘"]
-    only = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+    body = kakao_reply_body(plus)
+    assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 11번가에서 보기"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "다른 걸로 찾아줘"]     # 카드 버튼 순서와 같게
+    only = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
             f"쿠팡 검색: {SEARCH_SHORT}")
     assert _quick_labels(kakao_reply_body(only)) == ["쿠팡에서 골랐어요"]
     coupang_products = f"{DISCLOSURE}\n1) 핸드크림 · 지금 약 19,000원\n1번 쿠팡: {AFF}\n2번 쿠팡: {AFF2}"
@@ -1130,3 +1132,14 @@ def test_quick_labels_are_short_and_callback_log_has_count(caplog) -> None:
         callbacks = asyncio.run(run())
     assert _quick_labels(callbacks[0]) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
     assert "outcome=ok quick=3" in caplog.text
+
+
+
+def test_quick_order_matches_card_buttons_12_01() -> None:
+    """12/1 23:20 실사용: 카드는 쿠팡에서 찾아보기 / 1번 / 2번인데 바로가기는 1번 / 2번 / 다른 걸로 / 쿠팡에서 골랐어요(화면 밖)였다."""
+    reply = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+             f"1) 아이마스크 12매 · 지금 약 11,920원\n2) 아이마스크 12매 · 지금 약 12,500원\n"
+             f"쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: {P1}\n2번 11번가: https://www.11st.co.kr/products/9")
+    body = kakao_reply_body(reply)
+    assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 11번가에서 보기", "2번 11번가에서 보기"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]

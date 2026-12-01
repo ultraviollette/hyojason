@@ -492,7 +492,7 @@ def test_search_link_log_has_only_outcome(monkeypatch) -> None:
 
 def test_link_rules_and_stop_next_text() -> None:
     link_rules = " ".join(server.COUPANG_LINK_RULES)
-    assert "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요." in link_rules
+    assert "쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요." in link_rules
     assert "링크 줄 맨 앞에" in link_rules
     assert "웹 후보는 최대 2개" in link_rules and "가격·상품명을 붙이지 않는다" in link_rules
     assert "coupang_search_link" in server.COUPANG_STOP_NEXT
@@ -604,8 +604,13 @@ def test_search_link_rules_by_shop_mode(monkeypatch) -> None:
     plus = asyncio.run(server.coupang_search_link("메구리즘 유자향", shop_mode="coupang_plus"))
     default = asyncio.run(server.coupang_search_link("메구리즘 유자향"))
     assert only["rules"] == server.COUPANG_LINK_ONLY_RULES and plus["rules"] == default["rules"] == server.COUPANG_LINK_RULES
-    assert "아래 버튼을 누르면 쿠팡 검색 화면이 열려요." in " ".join(only["rules"]) and "버튼은 이 쿠팡 검색 버튼 하나다" in " ".join(only["rules"])
-    assert "첫 번째 버튼을 누르면" in " ".join(plus["rules"]) and "링크 줄 맨 앞에" in " ".join(plus["rules"])
+    for rules in (only["rules"], plus["rules"]):                            # 12/1: 순서 말 없이 버튼 이름으로, 한 문장
+        text = " ".join(rules)
+        assert "'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요." in text
+        assert "첫 번째 버튼을 누르면" not in text and "아래 버튼을 누르면" not in text
+    assert "버튼은 이 쿠팡 검색 버튼 하나다" in " ".join(only["rules"]) and "링크 줄 맨 앞에" in " ".join(plus["rules"])
+    for t in (server.COUPANG_STOP_NEXT, server.COUPANG_ONLY_STOP_NEXT, server.WEB_DOMESTIC_ONLY):
+        assert "첫 번째 버튼" not in t and "아래 버튼" not in t and "마지막 버튼" not in t
     _enable_link(monkeypatch, lambda req: httpx.Response(200, json={"rCode": "400"}))
     u = asyncio.run(server.coupang_search_link("메구리즘 유자향", shop_mode="coupang_only"))
     assert u["next_step"] == server.COUPANG_LINK_ONLY_UNAVAILABLE_NEXT and "쿠팡 앱에서는" in u["next_step"]
