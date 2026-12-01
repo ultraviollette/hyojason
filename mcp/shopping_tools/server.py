@@ -219,6 +219,8 @@ def record_item(client_id: str, status: str, name: str, brand: str = "", options
     부르는 때: 사용자에게 보낼 답을 쓰기 전(answer_note).
     match: found 일 때 반드시 채운다. "same" = 찾던 그 물건으로 드림(브랜드·제품명이 확인된 경우),
     "similar" = "똑같은 건 못 찾았고 비슷한 것"·"닮은 제품"으로 드림(브랜드를 모르는 사진이면 항상 similar).
+    chosen 은 반드시 그 후보의 seller 를 넣는다(비우면 같은 물건의 기록 중 맨 앞 줄이 chosen 이 된다).
+    바로가기 "N번으로 할게요"가 오면 바로 앞 답의 N번 후보를 다시 검색하지 않고 chosen 으로 기록한다(SKILL 7-a).
     결제했는지는 알 수 없으므로 기록하지 않는다. 날짜는 서버가 채운다.
     같은 날 같은 브랜드·이름·옵션의 found 를 chosen 으로 남기면 그 항목이 chosen 으로 바뀐다(판매처가 둘 다 적혀 있고 다르면
     다른 기록으로 남는다). 최근 50건까지 보관.

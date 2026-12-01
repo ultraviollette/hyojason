@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
+| (이번 커밋) | 카카오 바로가기 버튼(quickReplies): "N번으로 할게요"·"다른 걸로 찾아줘"·"쿠팡에서 골랐어요"·"네, 그거요"·"새로 찾아줘", SKILL 7-a |
+| 1bee603 | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
 | 7894e71 | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
 | 63ee6ee | 12/1 모델 교체(claude-sonnet-5-5) 뒤 규칙에 없는 말을 보탠 일 반영: 후보 줄 규칙(CANDIDATE_LINE_RULE), 쿠팡 검색 버튼 답에서 쿠팡 결과·"가장 싸다" 말하지 않기, 이모지 금지 |
 | f2ea025 | 11/27 쇼핑 방식(shop_mode): 결제 질문에서 쿠팡만 / 다른 데서도 / 쿠팡 안 씀을 고르게, 쿠팡만이면 웹 검색 없음, 쿠팡과 다른 가게도면 쿠팡 검색 버튼을 맨 앞에 |
@@ -80,7 +81,7 @@
 ```
 path=arrive seq=<n> image=<0|1> text_len=<n> merged=<0|1>[,new_conversation]
 path=batch seq=<a>-<b> size=<n>
-path=callback seq=<n> outcome=<값> duration_ms=<도착부터 ms>
+path=callback seq=<n> outcome=<값> quick=<붙인 바로가기 수> duration_ms=<도착부터 ms>
 path=skill outcome=<forbidden|bad_json|reset> duration_ms=<n>
 path=sync outcome=<sync_ok|sync_fail:<예외 이름>> duration_ms=<n>
 path=utterance_shape seq=<n> len=<n> starts_url=<0|1> has_param_image=<0|1> json=<0|1> shape=<모양>
@@ -107,6 +108,16 @@ callback `outcome` 값:
 - 끄기: `rm ~/.config/hyojason/debug-utterance-shape`
 - 켜고 끌 때 재시작은 필요 없다.
 - shape 는 글자를 지운 모양만 남긴다: 한글→가, 영문→a, 숫자→9, 공백→_, 다른 글자→x, ASCII 기호는 그대로, 200자까지.
+
+**바로가기 버튼(quickReplies)** (12/1, `quick_replies_for`)
+- 왜: 사용자는 무엇을 골랐는지 글로 알려 주지 않는다(의뢰인 본인도 한 번도 안 함). chosen 기록이 쌓이지 않고 보여 주기만 한 found 가 확인 질문에 쓰였다. 한 번 눌러서 알려 주게 한다.
+- 브릿지가 답 내용을 보고 `template.quickReplies` 를 붙인다(에이전트 글은 바꾸지 않음). 모두 `action: "message"`, `messageText` = `label`.
+  - 번호 붙은 상품 버튼이 있는 답: 버튼이 되는 링크(앞 3개)의 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
+  - "쿠팡에서 찾아보기"(쿠팡 검색 버튼, link.coupang.com/a/)가 있는 답: "쿠팡에서 골랐어요"를 더함. 번호 붙은 후보가 없으면(coupang_only 버튼 하나) 이것 하나만
+  - 확인 질문 답(링크 없음, 첫 줄이 "지난번"으로 시작하고 "말씀이세요?"·"맞으세요?"로 끝남 = confirm_phrase 의 예/아니오 꼴): "네, 그거요", "새로 찾아줘"
+  - 결제 질문("쿠팡에서만 사세요")이 있는 답, 비슷한 것 묶음 확인("…고르실래요, 다시 찾아볼까요?"), 번호 없는 링크만 있는 답, 그 밖: 붙이지 않음
+- 카카오 문서 근거(answer_json_format): quickReplies 는 template 안에서 outputs 와 나란한 칸, "10개 이하". QuickReply 칸은 label·action('Message' 혹은 'block')·messageText·blockId·extra. message 는 "사용자의 발화로 messageText를 실행"하고 "발화를 입력하는 것과 동일". 콜백(ai_chatbot_callback_guide): "요청 포맷은 스킬 응답 포맷과 동일하며 사용자에게 최종 말풍선으로 응답됩니다."
+- 확인 필요: label 글자 수 제한(문서에 없음, 지금 말은 9자 이하), 바로가기가 화면 어디에 보이는지, textCard 와 한 답에 같이 쓸 때 보이는지(문서 예시는 carousel·simpleText 와 함께 쓴 것뿐). 실사용으로 본다.
 
 **Hermes 응답 모양 로그** (11/26, 기본 꺼짐)
 - 왜: 11/26 실사용에서 상품 답 대신 영어 마무리 글만 나갔다. 브릿지(`extract_text`)는 `output_text` 가 있으면 그것만, 없으면 `output[]` 의 모든 `content[].text` 를 이어 붙여 쓴다. 한 턴의 앞선 assistant 글이 Hermes 응답에 들어 있는지는 확인하지 못했다. 앞 글을 꺼내는 일은 이 로그로 모양을 본 뒤에 따로 한다.
@@ -337,7 +348,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 ## 4. 테스트
 
 ```bash
-cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 59 passed
+cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 66 passed
 cd mcp && uv run python -m pytest -q                            # MCP: 139 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
@@ -400,6 +411,7 @@ cd mcp && uv run python -m pytest -q                            # MCP: 139 passe
   - match=same: 줄마다 confirm_phrase 가 붙지만 문장에 판매처가 없어 글자가 똑같다("지난번에 찾아 드렸던 메구리즘 증기 아이마스크 유자 말씀이세요?"). 어느 줄로 물을지, 맞다고 하신 뒤 1-d 에서 어느 줄의 url 을 드릴지는 에이전트가 고른다(items 는 최신이 앞).
   - match=similar·"": 같은 날·같은 match 의 found 를 한 묶음으로 세므로 판매처별 줄이 각각 1개로 세진다("ELO 텀블러 등 2개"). 이름은 묶음에서 먼저 기록된 줄.
   - 고르실 때 record_item(chosen)을 seller 없이 부르면 같은 물건의 줄 중 맨 앞(최신) 줄이 chosen 이 된다. 시험에서는 해외배송(겐키몰) 줄이 chosen 이 됐다. seller 를 넣어 부르면 그 판매처 줄이 바뀐다. 고칠지 정하지 않았다.
+- (12/1) 결제 질문 답에도 바로가기를 붙일지. 질문이 두 가지(쇼핑 방식·결제하는 사람)라 한 번 누르기로는 안 된다. 제안: 조합 바로가기 6개("쿠팡만 · 제가 결제" 등) 또는 질문을 둘로 나눠 첫 질문(쇼핑 방식)에만 3개. 정하지 않았다.
 - (12/1) 이모지 규칙은 그전까지 SOUL·SKILL 에 없었다. 브릿지의 즉시 응답 `QUICK_ACK` 에는 🐾 가 있다(에이전트 글이 아니라 브릿지 문구라 그대로 둠).
 
 ## 8. 정해진 것 (2026-11-20)

@@ -4,6 +4,7 @@ import json
 import logging
 
 import httpx
+import pytest
 
 from server import BRIDGE_NOTE, CLOSE_MSG, QUICK_ACK, RESET_DROP_MSG, Settings, create_app
 
@@ -1038,3 +1039,87 @@ def test_coupang_only_single_search_button() -> None:
     body = kakao_reply_body(reply)
     assert _buttons(body) == [("쿠팡에서 찾아보기", SEARCH_SHORT)]
     assert _texts(body)[0] == f"{DISCLOSURE}\n\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요."
+
+
+# ---------- 바로가기 버튼(quickReplies, 12/1) ----------
+from server import QUICK_LABEL_MAX, quick_replies_for  # noqa: E402
+
+P1, P2, P3 = ("https://www.11st.co.kr/products/1", "https://smartstore.naver.com/x/products/2",
+              "http://item.gmarket.co.kr/Item?goodscode=3")
+
+
+def _quick_labels(body: dict) -> list[str]:
+    return [q["label"] for q in body["template"].get("quickReplies", [])]
+
+
+def _cand_reply(n: int) -> str:
+    lines = [f"{i}) 텀블러 {i} · 지금 약 1{i},000원" for i in range(1, n + 1)]
+    links = [f"{i}번 가게: {u}" for i, u in zip(range(1, n + 1), (P1, P2, P3))]
+    return "\n".join(lines + ["재고·도착일은 링크에서 확인하세요.", ""] + links)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_quick_replies_for_numbered_candidates(n) -> None:
+    body = kakao_reply_body(_cand_reply(n))
+    assert _quick_labels(body) == [f"{i}번으로 할게요" for i in range(1, n + 1)] + ["다른 걸로 찾아줘"]
+    for q in body["template"]["quickReplies"]:
+        assert q["action"] == "message" and q["messageText"] == q["label"]     # 누르면 그 말이 그대로 간다
+    assert "outputs" in body["template"] and body["template"]["outputs"][-1]["textCard"]["buttons"]
+
+
+def test_quick_replies_with_coupang_search_button() -> None:
+    plus = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 첫 번째 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+            f"1) 텀블러 · 지금 약 12,500원\n\n쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: {P1}")
+    assert _quick_labels(kakao_reply_body(plus)) == ["1번으로 할게요", "쿠팡에서 골랐어요", "다른 걸로 찾아줘"]
+    only = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. 아래 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
+            f"쿠팡 검색: {SEARCH_SHORT}")
+    assert _quick_labels(kakao_reply_body(only)) == ["쿠팡에서 골랐어요"]
+    coupang_products = f"{DISCLOSURE}\n1) 핸드크림 · 지금 약 19,000원\n1번 쿠팡: {AFF}\n2번 쿠팡: {AFF2}"
+    assert _quick_labels(kakao_reply_body(coupang_products)) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+
+
+def test_quick_replies_for_confirm_questions_only_yes_no_forms() -> None:
+    for q in ("지난번에 찾아 드렸던 메구리즘 증기 아이마스크 유자 말씀이세요?", "지난번 ELO 플라워 텀블러 네이비 240ml 맞으세요?"):
+        assert _quick_labels(kakao_reply_body(q)) == ["네, 그거요", "새로 찾아줘"], q
+    for q in ("지난번에 비슷한 걸로 ELO 텀블러 등 2개 찾아 드렸어요. 그중에서 고르실래요, 다시 찾아볼까요?",
+              "노란 바늘이 있는 흰색 탁상시계로 보여요. 맞으세요?",                    # 사진 확인(1-a)은 confirm_phrase 가 아니다
+              "에스쁘아 비벨벳 커버 쿠션 23.5호 페어 올리브 맞으세요?",
+              "날씨는 제가 잘 몰라요. 사고 싶은 물건이 있으면 사진이나 이름을 보내 주세요."):
+        assert "quickReplies" not in kakao_reply_body(q)["template"], q
+
+
+def test_no_quick_replies_when_payment_question_or_unnumbered_links() -> None:
+    pay = _cand_reply(2).replace("재고·도착일은 링크에서 확인하세요.",
+                                 "재고·도착일은 링크에서 확인하세요.\n쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?")
+    assert "quickReplies" not in kakao_reply_body(pay)["template"]
+    assert quick_replies_for(f"에스쁘아 쿠션 리필 · 지금 약 18,000원\n에스쁘아 공식몰: {P1}") == []   # 번호 없는 링크
+
+
+def test_quick_labels_are_short_and_callback_log_has_count(caplog) -> None:
+    for label in ("9번으로 할게요", "다른 걸로 찾아줘", "쿠팡에서 골랐어요", "네, 그거요", "새로 찾아줘"):
+        assert len(label) <= QUICK_LABEL_MAX
+    reply = _cand_reply(2)
+
+    async def run() -> list[dict]:
+        callbacks: list[dict] = []
+
+        async def handler(req: httpx.Request) -> httpx.Response:
+            if req.url.host == "hermes.test":
+                return httpx.Response(200, json={"output_text": reply})
+            callbacks.append(json.loads(req.content))
+            return httpx.Response(200)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        app = create_app(Settings(hermes_api_url=HERMES, **FAST), client=client)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bridge") as bridge:
+                await bridge.post("/kakao/skill", json={"userRequest": {"utterance": "텀블러 찾아줘",
+                                                                       "callbackUrl": CALLBACK, "user": {"id": "u"}}})
+                await asyncio.wait_for(app.state.drain(), timeout=2)
+        await client.aclose()
+        return callbacks
+
+    with caplog.at_level(logging.INFO, logger="hyojason.bridge"):
+        callbacks = asyncio.run(run())
+    assert _quick_labels(callbacks[0]) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+    assert "outcome=ok quick=3" in caplog.text

@@ -425,8 +425,64 @@ def link_buttons(links: list[tuple[str, str | None]]) -> list[dict[str, str]]:
     return buttons
 
 
+# ---------- 바로가기 버튼(quickReplies, 2026-12-01 의뢰인 결정) ----------
+# 사용자는 무엇을 골랐는지 글로 알려 주지 않아 chosen 기록이 쌓이지 않았다. 한 번 눌러서 알려 줄 수 있게 한다.
+# 카카오 문서(answer_json_format): template.quickReplies 는 outputs 와 나란한 칸, 10개 이하. action "message" 는
+# "사용자의 발화로 messageText를 실행"(직접 입력과 같다). 콜백 요청 형식은 스킬 응답 형식과 같다(ai_chatbot_callback_guide).
+# label 글자 수 제한은 문서에 없다(확인 필요). 버튼 이름 제한(14자)보다 짧게 쓴다.
+QUICK_CHOOSE = "{n}번으로 할게요"
+QUICK_OTHER = "다른 걸로 찾아줘"
+QUICK_COUPANG_CHOSEN = "쿠팡에서 골랐어요"
+QUICK_YES = "네, 그거요"
+QUICK_NEW = "새로 찾아줘"
+QUICK_MAX = 10
+QUICK_LABEL_MAX = 14
+# MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
+# "…그걸로 보실래요, 다시 찾아볼까요?"(비슷한 것)는 "네, 그거요"가 맞지 않아 붙이지 않는다.
+_CONFIRM_Q = re.compile(r"^지난번.*(말씀이세요|맞으세요)\s*[?？]$")
+
+
+def _quick(label: str) -> dict[str, str]:
+    return {"action": "message", "label": label[:QUICK_LABEL_MAX], "messageText": label}
+
+
+def quick_replies_for(text: str) -> list[dict[str, str]]:
+    """답 내용을 보고 바로가기 버튼을 정한다. 에이전트 글은 바꾸지 않는다.
+    - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
+    - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 더한다
+    - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
+    - 결제 질문이 붙은 답, 그 밖의 답: 붙이지 않는다"""
+    if PAYMENT_QUESTION_MARK in text:
+        return []
+    body, links = split_links(text)
+    links = [link for link in links if not is_blocked_link(link[0])][:MAX_BUTTONS]   # 실제로 버튼이 되는 링크
+    if not links:
+        first = (body or "").strip().split("\n", 1)[0].strip()
+        return [_quick(QUICK_YES), _quick(QUICK_NEW)] if _CONFIRM_Q.match(first) else []
+    numbers = sorted({n for n in (candidate_number(h)[0] for _, h in links) if n})
+    search = any(is_coupang_search_link(u) for u, _ in links)
+    labels = [QUICK_CHOOSE.format(n=n) for n in numbers]
+    if search:
+        labels.append(QUICK_COUPANG_CHOSEN)
+    if numbers:
+        labels.append(QUICK_OTHER)
+    return [_quick(x) for x in labels[:QUICK_MAX]]
+
+
+def _with_quick(reply: dict[str, Any], text: str) -> dict[str, Any]:
+    quick = quick_replies_for(text)
+    if quick:
+        reply["template"]["quickReplies"] = quick
+    return reply
+
+
 def kakao_reply_body(text: str) -> dict[str, Any]:
-    """Hermes 답변 → 카카오 응답. 링크가 없으면 simpleText 그대로, 있으면 본문은 글로, 링크는 버튼으로."""
+    """Hermes 답변 → 카카오 응답. 링크가 없으면 simpleText 그대로, 있으면 본문은 글로, 링크는 버튼으로.
+    답 내용에 맞는 바로가기 버튼(quickReplies)을 template 에 붙인다."""
+    return _with_quick(_kakao_reply_outputs(text), text)
+
+
+def _kakao_reply_outputs(text: str) -> dict[str, Any]:
     body, links = split_links(text)
     if not links:
         return kakao_text_body(text)
@@ -678,7 +734,8 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
                 outcome += f",callback_http_{r.status_code}"
         except Exception as e:
             outcome += f",callback_error:{type(e).__name__}"
-        log.info("path=callback seq=%d outcome=%s duration_ms=%d", m.seq, outcome,
+        quick = len(body.get("template", {}).get("quickReplies") or [])
+        log.info("path=callback seq=%d outcome=%s quick=%d duration_ms=%d", m.seq, outcome, quick,
                  (time.monotonic() - m.arrived) * 1000)
 
     def schedule(user_id: str) -> None:
