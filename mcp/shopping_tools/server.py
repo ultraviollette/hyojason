@@ -353,9 +353,18 @@ _LINK_COMMON = [
     "웹 후보를 '가장 싸다', '제일 싸요'라고 말하지 않는다(쿠팡 검색 화면의 값을 모른다).",
     CANDIDATE_LINE_RULE,
 ]
+# 12/1 21:03 실사용: 버튼 검색 뒤 웹 검색을 한 번만 하고 해외배송 후보 하나(17,900원 + 배송비 6,900원, 2주)로 멈췄다.
+# 같은 날 20:51 에는 11번가 12,500원을 찾았고, 쿠팡 검색 화면에는 로켓배송 10,390원이 있었다(사용자 결정, 2026-12-01).
+WEB_DOMESTIC_ONLY = ("웹 후보는 국내 후보(check_candidates 의 verdict 가 ok·unverified)만 넣는다. 해외배송·해외직구·구매대행 후보"
+                     "(verdict=overseas)는 show 와 상관없이 넣지 않는다. 웹 검색에서 국내 후보를 하나도 못 찾았으면(해외배송 후보만 있는 "
+                     "경우 포함) 찾은 것으로 치지 않고, 검색어를 바꿔 한 번 더 찾는다(이 답에서는 추가 한 번까지만, check_candidates 는 "
+                     "attempt=2). 그래도 국내 후보가 없으면 웹 후보 없이 쿠팡 검색 버튼만 드리고, 안내는 "
+                     f"'{COUPANG_LINK_ONLY_FIRST_LINE}'로 한다.")
 COUPANG_LINK_RULES = [
     _LINK_COMMON[0],
-    f"쿠팡 이야기는 '{COUPANG_LINK_FIRST_LINE}'로 한다. '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    f"쿠팡 이야기는 '{COUPANG_LINK_FIRST_LINE}'로 한다(국내 웹 후보가 없어 버튼이 하나뿐이면 "
+    f"'{COUPANG_LINK_ONLY_FIRST_LINE}'). '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'는 쓰지 않는다.",
+    WEB_DOMESTIC_ONLY,
     "쿠팡 검색 링크 줄은 링크 줄 맨 앞에 번호 없이 '쿠팡 검색: url' 로 쓴다(1번 버튼이 된다). 그 아래에 웹 후보 링크 줄을 둔다.",
     "웹 후보는 최대 2개. 버튼은 쿠팡 검색 버튼과 합쳐 3개까지다.",
     *_LINK_COMMON[1:],
@@ -380,7 +389,9 @@ COUPANG_RETRY_NEXT = ("쿠팡에서 맞는 상품을 아직 못 찾았다. 아�
 COUPANG_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
                      "먼저 coupang_search_link(검색어: 브랜드 + 사용자가 말한 특징, 용량·색·유통 관련 말 제외, shop_mode='coupang_plus')를 "
                      "한 번 부르고, 그다음 웹 검색(SKILL 3-b)으로 찾는다(시간이 모자라도 쿠팡 검색 버튼은 남도록). status=ok 면 그 응답의 "
-                     "rules 대로 답한다(첫 줄 대가성 문구, '" + COUPANG_LINK_FIRST_LINE + "', 쿠팡 검색 버튼이 맨 앞, 웹 후보 최대 2개). "
+                     "rules 대로 답한다(첫 줄 대가성 문구, '" + COUPANG_LINK_FIRST_LINE + "', 쿠팡 검색 버튼이 맨 앞, 국내 웹 후보 최대 2개). "
+                     "웹 후보는 국내 후보만이고 해외배송·해외직구·구매대행은 넣지 않는다. 국내 후보를 못 찾았으면 검색어를 바꿔 한 번 더 "
+                     "찾고(추가 한 번까지만), 그래도 없으면 웹 후보 없이 쿠팡 검색 버튼만 드린다('" + COUPANG_LINK_ONLY_FIRST_LINE + "'). "
                      "unavailable 이면 버튼 없이 답을 '쿠팡에서는 제가 찾는 방법으로는 못 찾았어요'로 시작하고 대가성 문구는 넣지 않는다. "
                      "쿠팡 검색어 줄은 드리지 않는다.")
 COUPANG_ONLY_STOP_NEXT = ("쿠팡에서 검색어를 바꿔 가며 찾아봤는데 맞는 상품이 없다. coupang_search 는 더 부르지 않는다. "
@@ -721,7 +732,8 @@ CHECK_CANDIDATES_NOTE = (
     "show=true 인 후보만 답에 낸다(순서는 그대로). 각 후보의 say 한 줄을 그 후보의 '제품 · 옵션 · 가격' 줄 바로 아래에 "
     "글자 그대로 쓴다. say 에 없는 재고·배송비 말을 따로 덧붙이지 않는다(검색 결과에서 본 배송비는 candidates 의 "
     "shipping_fee_krw 로 넘기면 say 에 들어간다). verdict=overseas 는 다른 후보가 없을 때만 show=true 이고, say 가 "
-    "'해외배송'으로 시작한다. drop_* 은 후보로 내지 않고, drop_reason 이 있으면 후보 목록 아래에 "
+    "'해외배송'으로 시작한다. 국내 후보(ok·unverified)가 하나도 없고 overseas 만 있으면 attempt=1 에서는 찾은 것으로 치지 않고 "
+    "SKILL 3-c 대로 검색어를 바꿔 한 번 더 찾아 attempt=2 로 부른다. 쿠팡 검색 버튼이 있는 답에서는 overseas 후보를 내지 않는다. drop_* 은 후보로 내지 않고, drop_reason 이 있으면 후보 목록 아래에 "
     "'✗ 쇼핑몰이름: drop_reason' 한 줄로 이유를 남긴다.")
 # 탈락 이유 한 줄(SOUL "탈락한 것도 이유를 한 줄 남긴다"). 쿠팡·크라우드펀딩·잘못된 주소는 후보가 아니라 이유를 남기지 않는다.
 DROP_REASONS = {"drop_sold_out": "품절이에요", "drop_profile": "피하시는 조건에 해당해요",

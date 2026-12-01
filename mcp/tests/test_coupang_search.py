@@ -627,3 +627,13 @@ def test_rules_forbid_extra_words_12_01() -> None:
     r = server.CANDIDATE_LINE_RULE
     assert "'검색 결과에 …원'이라고 쓰지 않는다" in r and "브랜드 표기를 둘 붙여 쓰지 않는다" in r and "이모지를 쓰지 않는다" in r
     assert "고른 이유·권유·평가" in r
+
+
+def test_search_button_answer_has_domestic_web_candidates_only_12_01() -> None:
+    """12/1 21:03 실사용: 버튼 검색 뒤 웹 검색 한 번, 해외배송 후보 하나로 멈췄다."""
+    plus = " ".join(server.COUPANG_LINK_RULES)
+    assert server.WEB_DOMESTIC_ONLY in server.COUPANG_LINK_RULES
+    assert "show 와 상관없이 넣지 않는다" in plus and "추가 한 번까지만" in plus
+    assert "웹 후보 없이 쿠팡 검색 버튼만" in plus and server.COUPANG_LINK_ONLY_FIRST_LINE in plus
+    assert "해외배송·해외직구·구매대행은 넣지 않는다" in server.COUPANG_STOP_NEXT
+    assert "attempt=2" in server.CHECK_CANDIDATES_NOTE and "overseas 후보를 내지 않는다" in server.CHECK_CANDIDATES_NOTE

@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 12/1 모델 교체(claude-sonnet-5-5) 뒤 규칙에 없는 말을 보탠 일 반영: 후보 줄 규칙(CANDIDATE_LINE_RULE), 쿠팡 검색 버튼 답에서 쿠팡 결과·"가장 싸다" 말하지 않기, 이모지 금지 |
+| (이번 커밋) | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
+| 63ee6ee | 12/1 모델 교체(claude-sonnet-5-5) 뒤 규칙에 없는 말을 보탠 일 반영: 후보 줄 규칙(CANDIDATE_LINE_RULE), 쿠팡 검색 버튼 답에서 쿠팡 결과·"가장 싸다" 말하지 않기, 이모지 금지 |
 | f2ea025 | 11/27 쇼핑 방식(shop_mode): 결제 질문에서 쿠팡만 / 다른 데서도 / 쿠팡 안 씀을 고르게, 쿠팡만이면 웹 검색 없음, 쿠팡과 다른 가게도면 쿠팡 검색 버튼을 맨 앞에 |
 | 507181d | 11/26 영어 작업 보고가 나간 일 반영: record_item 응답에 answer_note, 쿠팡 기록은 물건 하나에 한 건, 브릿지 사용자용 아닌 답 막기·Hermes 응답 모양 로그, record_item 로그 |
 | 95ce42e | 11/26 시간 초과 반영: 사진(비전) 확인 규칙을 모두 뺌, coupang_search 는 이어서 다시 부르고 쿠팡 검색 버튼을 웹 검색보다 먼저 |
@@ -334,7 +335,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 
 ```bash
 cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 59 passed
-cd mcp && uv run python -m pytest -q                            # MCP: 134 passed
+cd mcp && uv run python -m pytest -q                            # MCP: 135 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.
@@ -390,6 +391,8 @@ cd mcp && uv run python -m pytest -q                            # MCP: 134 passe
 - (11/27) 속도: record_item 을 한 번에 여러 건 받기(웹 후보 3개면 호출 3번 → 1번). 다음 작업으로 따로 정한다.
 - (11/27) Hermes reasoning 설정에 대한 근거는 저장소 문서에 없다. 건드리지 않는다.
 - (12/1) 모델을 claude-sonnet-5-5 로 바꾼 뒤(옛 모델 11/30 종료) 답이 빨라졌는데 규칙에 없는 말을 보탰다. 실사용 "메구리즘 유자향"(coupang_plus): "유자향은 검색에 안 나왔고 무향만 보였어요"라고 했지만 쿠팡 검색 화면 맨 위에 로켓배송 유자향 12개입 10,390원이 있었다. "가장 싼 쪽이에요"·"많이 쓰시면 3팩이 나아요"·"검색 결과에 12,500원"·"메구리즘 멕리듬", 쌀 소면 답의 "🔎". 규칙 문장으로 막았다. 실사용으로 본다.
+- (12/1 21:03, 63ee6ee) coupang_plus "메구리즘 유자향" 22초: coupang_search 3번 → coupang_search_link → check_candidates n=1(overseas=1) → record_item merged. 웹 검색을 한 번만 하고 해외배송 후보 하나(겐키몰 17,900원 + 배송비 6,900원)로 멈췄다. 같은 날 20:51 에는 11번가 12매 12,500원을 찾았다. 규칙(WEB_DOMESTIC_ONLY, COUPANG_STOP_NEXT, CHECK_CANDIDATES_NOTE, SKILL 3-b 5단계·3-c)으로 막았다.
+- (12/1) record_item 합치기(merged)의 동작: 같은 날·브랜드·이름·옵션이면 한 줄로 합치는데, 새 값이 비어 있지 않으면 seller·url·seen_price_krw·match 를 새 값으로 덮고 그 줄을 맨 앞으로 올린다. 그래서 같은 날 11번가 found 가 나중의 겐키몰 found 로 바뀌었을 수 있다. 기존 줄이 chosen 이고 새 것이 found 면 chosen 을 그대로 두고 url 이 비어 있을 때만 채운다. 고칠지는 정하지 않았다.
 - (12/1) 이모지 규칙은 그전까지 SOUL·SKILL 에 없었다. 브릿지의 즉시 응답 `QUICK_ACK` 에는 🐾 가 있다(에이전트 글이 아니라 브릿지 문구라 그대로 둠).
 
 ## 8. 정해진 것 (2026-11-20)
