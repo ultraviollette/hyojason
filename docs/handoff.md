@@ -25,7 +25,8 @@
 | dd285c8 | 쿠팡 파트너스 응답 모양 확인용 시험 스크립트(`scripts/coupang_search_probe.py`, 효자손 코드와 연결 안 함) |
 | 10ecd19 | 쿠팡 파트너스 검색 `coupang_search`(아래 2-5), record_item 의 쿠팡 주소 거절, 브릿지 대가성 문구 보장 |
 | e1146d2 | deeplink 응답 모양 확인용 시험 스크립트(`scripts/coupang_deeplink_probe.py`) |
-| (이번 커밋) | 카카오 바로가기 버튼(quickReplies): "N번으로 할게요"·"다른 걸로 찾아줘"·"쿠팡에서 골랐어요"·"네, 그거요"·"새로 찾아줘", SKILL 7-a |
+| (이번 커밋) | 결제 질문을 쇼핑 방식 질문 하나로("쿠팡에서만 사세요, 다른 데서도 사세요?") + 바로가기 3개, 확인 질문은 chosen 에만(found 에는 confirm_phrase 없음, found_note) |
+| cd680ab | 카카오 바로가기 버튼(quickReplies): "N번으로 할게요"·"다른 걸로 찾아줘"·"쿠팡에서 골랐어요"·"네, 그거요"·"새로 찾아줘", SKILL 7-a |
 | 1bee603 | record_item 합치기 조건에 판매처: 둘 다 적혀 있고 다르면 다른 줄(12/1 11번가 기록이 겐키몰로 덮인 일) |
 | 7894e71 | 12/1 21:03 웹 검색이 얕아진 일 반영: 쿠팡 검색 버튼 답에는 국내 웹 후보만, 해외배송 후보만 있으면 찾은 것으로 치지 않고 한 번 더 |
 | 63ee6ee | 12/1 모델 교체(claude-sonnet-5-5) 뒤 규칙에 없는 말을 보탠 일 반영: 후보 줄 규칙(CANDIDATE_LINE_RULE), 쿠팡 검색 버튼 답에서 쿠팡 결과·"가장 싸다" 말하지 않기, 이모지 금지 |
@@ -115,7 +116,8 @@ callback `outcome` 값:
   - 번호 붙은 상품 버튼이 있는 답: 버튼이 되는 링크(앞 3개)의 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
   - "쿠팡에서 찾아보기"(쿠팡 검색 버튼, link.coupang.com/a/)가 있는 답: "쿠팡에서 골랐어요"를 더함. 번호 붙은 후보가 없으면(coupang_only 버튼 하나) 이것 하나만
   - 확인 질문 답(링크 없음, 첫 줄이 "지난번"으로 시작하고 "말씀이세요?"·"맞으세요?"로 끝남 = confirm_phrase 의 예/아니오 꼴): "네, 그거요", "새로 찾아줘"
-  - 결제 질문("쿠팡에서만 사세요")이 있는 답, 비슷한 것 묶음 확인("…고르실래요, 다시 찾아볼까요?"), 번호 없는 링크만 있는 답, 그 밖: 붙이지 않음
+  - 쇼핑 방식 질문("쿠팡에서만 사세요")이 있는 답(12/1): "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않음)
+  - 비슷한 것 묶음 확인("…고르실래요, 다시 찾아볼까요?"), 번호 없는 링크만 있는 답, 그 밖: 붙이지 않음
 - 카카오 문서 근거(answer_json_format): quickReplies 는 template 안에서 outputs 와 나란한 칸, "10개 이하". QuickReply 칸은 label·action('Message' 혹은 'block')·messageText·blockId·extra. message 는 "사용자의 발화로 messageText를 실행"하고 "발화를 입력하는 것과 동일". 콜백(ai_chatbot_callback_guide): "요청 포맷은 스킬 응답 포맷과 동일하며 사용자에게 최종 말풍선으로 응답됩니다."
 - 확인 필요: label 글자 수 제한(문서에 없음, 지금 말은 9자 이하), 바로가기가 화면 어디에 보이는지, textCard 와 한 답에 같이 쓸 때 보이는지(문서 예시는 carousel·simpleText 와 함께 쓴 것뿐). 실사용으로 본다.
 
@@ -175,8 +177,9 @@ callback `outcome` 값:
 | `CANDIDATE_LINE_RULE` | `coupang_search` 의 rules, `coupang_search_link` 의 rules(두 방식) | (12/1) 후보 줄은 "제품 이름 · 옵션 · 가격"과 정해진 덧붙임만, 고른 이유·권유·평가 금지, 가격은 "지금 약 …원"("검색 결과에 …원" 금지), 브랜드 표기 둘 금지, 이모지 금지. 검색 버튼 규칙에는 "coupang_search 에서 나온 것·안 나온 것 말하지 않기", "웹 후보를 가장 싸다고 말하지 않기"도 |
 | `shop_mode` | `resolve_client`·`get_client_profile`·`save_client_profile`·`record_item(found)` | 판정된 쇼핑 방식(11/27). place_rules 도 이 값으로 정해진다(아래 2-6) |
 | `place_rules` | `resolve_client`, `get_client_profile`, `save_client_profile`, `record_item(found)` | `places` 에 쿠팡이 있으면: 쿠팡 검색이 켜져 있으면(키 둘 + `COUPANG_PARTNERS_VERIFIED=1`) `COUPANG_SEARCH_FIRST_NOTE`(coupang_search 먼저), 아니면 옛 `COUPANG_FIRST_NOTE`(쿠팡 검색어 줄을 답 맨 앞에). 네이버가 있으면 `NAVER_FIRST_NOTE`(웹 검색 후보 중 smartstore.naver.com·brand.naver.com 상품 페이지를 앞에). 둘 다면 쿠팡이 먼저. 해당 없으면 칸 자체가 없음 |
-| `items[].confirm_phrase` | 프로필 보기(파일에는 저장 안 함) | chosen → "지난번 ○○ 맞으세요?" / found+same → "지난번에 찾아 드렸던 ○○ 말씀이세요?" / found+similar → "지난번에 비슷한 걸로 ○○ 등 N개 찾아 드렸어요. 그중에서 고르실래요, 다시 찾아볼까요?" / found+""(옛 기록) → 같은 문장에서 "비슷한 걸로"만 뺌. N 은 같은 날·같은 match 의 found 묶음, ○○ 는 묶음에서 먼저 기록된 것. 1개면 "그걸로 보실래요, 다시 찾아볼까요?" |
+| `items[].confirm_phrase` | 프로필 보기(파일에는 저장 안 함). 12/1 부터 chosen item 에만 붙는다 | chosen → "지난번 ○○ 맞으세요?" / found+same → "지난번에 찾아 드렸던 ○○ 말씀이세요?" / found+similar → "지난번에 비슷한 걸로 ○○ 등 N개 찾아 드렸어요. 그중에서 고르실래요, 다시 찾아볼까요?" / found+""(옛 기록) → 같은 문장에서 "비슷한 걸로"만 뺌. N 은 같은 날·같은 match 의 found 묶음, ○○ 는 묶음에서 먼저 기록된 것. 1개면 "그걸로 보실래요, 다시 찾아볼까요?" |
 | `answer_note`(`ANSWER_NOTE`) | `record_item`(성공·거절 모두), `coupang_search` 의 rules | "기록은 사용자에게 보낼 답을 쓰기 전에 끝낸다. 도구 호출을 모두 끝낸 뒤 마지막에 쓰는 글 하나만 사용자에게 전달된다. 그 글에 후보와 링크를 전부 담는다. 도구 호출 뒤에 요약·보고·사과를 쓰지 않는다. 한국어 해요체로만." (11/26) |
+| `found_note`(`FOUND_NOTE`) | found 기록이 있을 때 resolve_client 등 | (12/1) found 로는 확인 질문을 하지 않고 새로 찾는다. found 는 이미 나온 조건(브랜드·옵션)을 다시 묻지 않는 데에만 |
 | `confirm_note` | 프로필에 items 가 있을 때 `resolve_client` 등 `place_rules` 와 같은 응답 | 확인 질문은 confirm_phrase 로 바로 시작, 사진 설명·기록 이야기 금지, 내부 용어 금지, 해요체만 |
 | `check_candidates` 의 `results[].show`·`say`, `note` | `check_candidates` | 아래 2-4 |
 | `disclosure`, `rules`(`COUPANG_RULES`), `next_step`(`COUPANG_EMPTY_NEXT`·`COUPANG_UNAVAILABLE_NEXT`) | `coupang_search` | 아래 2-5 |
@@ -348,8 +351,8 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 ## 4. 테스트
 
 ```bash
-cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 66 passed
-cd mcp && uv run python -m pytest -q                            # MCP: 139 passed
+cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 67 passed
+cd mcp && uv run python -m pytest -q                            # MCP: 138 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.
@@ -411,7 +414,8 @@ cd mcp && uv run python -m pytest -q                            # MCP: 139 passe
   - match=same: 줄마다 confirm_phrase 가 붙지만 문장에 판매처가 없어 글자가 똑같다("지난번에 찾아 드렸던 메구리즘 증기 아이마스크 유자 말씀이세요?"). 어느 줄로 물을지, 맞다고 하신 뒤 1-d 에서 어느 줄의 url 을 드릴지는 에이전트가 고른다(items 는 최신이 앞).
   - match=similar·"": 같은 날·같은 match 의 found 를 한 묶음으로 세므로 판매처별 줄이 각각 1개로 세진다("ELO 텀블러 등 2개"). 이름은 묶음에서 먼저 기록된 줄.
   - 고르실 때 record_item(chosen)을 seller 없이 부르면 같은 물건의 줄 중 맨 앞(최신) 줄이 chosen 이 된다. 시험에서는 해외배송(겐키몰) 줄이 chosen 이 됐다. seller 를 넣어 부르면 그 판매처 줄이 바뀐다. 고칠지 정하지 않았다.
-- (12/1) 결제 질문 답에도 바로가기를 붙일지. 질문이 두 가지(쇼핑 방식·결제하는 사람)라 한 번 누르기로는 안 된다. 제안: 조합 바로가기 6개("쿠팡만 · 제가 결제" 등) 또는 질문을 둘로 나눠 첫 질문(쇼핑 방식)에만 3개. 정하지 않았다.
+- (12/1, 정해짐) 결제 질문은 쇼핑 방식 질문 하나("쿠팡에서만 사세요, 다른 데서도 사세요?")로 줄이고 바로가기 3개를 붙였다. 결제하는 사람은 묻지 않고 사용자가 먼저 말할 때만 저장한다. 답은 다시 검색하지 않고 한 줄("네, 앞으로 쿠팡에서만 찾아 드릴게요." / "네, 다른 가게도 같이 볼게요." / "네, 쿠팡은 빼고 찾아 드릴게요.").
+- (12/1, 정해짐) 확인 질문은 고르신 것(chosen)에만. 보여 주기만 한 found 로는 "지난번에 찾아 드렸던 … 말씀이세요?"·비슷한 것 묶음 확인을 하지 않고 새로 찾는다(agent_view 가 found 에 confirm_phrase 를 붙이지 않음). profiles.confirm_phrase 의 found 문장과 _confirm_group 은 지금 쓰이지 않는다(지우지 않고 둠).
 - (12/1) 이모지 규칙은 그전까지 SOUL·SKILL 에 없었다. 브릿지의 즉시 응답 `QUICK_ACK` 에는 🐾 가 있다(에이전트 글이 아니라 브릿지 문구라 그대로 둠).
 
 ## 8. 정해진 것 (2026-11-20)

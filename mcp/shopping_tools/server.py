@@ -118,14 +118,22 @@ CONFIRM_NOTE = ("지난 물건을 확인할 때는 답의 첫 글자부터 그 i
                 "사용자에게 하지 않는다. 말투는 해요체('~해요', '~세요')만 쓰고 '~습니다', '~합니다'는 쓰지 않는다.")
 
 
+# 12/1 의뢰인 결정: 확인 질문은 고르신 것(chosen)에만. 보여 주기만 한 found 로는 묻지 않는다.
+FOUND_NOTE = ("status=found 기록(찾아 드리기만 한 것)으로는 '지난번에 …' 확인 질문을 하지 않는다. 같은 물건을 다시 물으셔도 묻지 않고 "
+              "새로 찾는다. found 기록은 이미 나온 조건(브랜드·옵션)을 다시 묻지 않는 데에만 쓴다.")
+
+
 def _with_place_rules(out: dict[str, Any], profile: dict[str, Any] | None) -> dict[str, Any]:
     rules = _place_rules(profile)
     if rules:
         out["place_rules"] = rules
     if profile:
         out["shop_mode"] = profiles.effective_shop_mode(profile)   # 저장값, 없으면 places 로 판정한 값
-    if profile and profile.get("items"):
+    items = (profile or {}).get("items") or []
+    if any(it.get("status") == "chosen" for it in items):
         out["confirm_note"] = CONFIRM_NOTE
+    if any(it.get("status") == "found" for it in items):
+        out["found_note"] = FOUND_NOTE
     return out
 
 
@@ -136,9 +144,10 @@ def resolve_client(channel: str, channel_user_id: str) -> dict[str, Any]:
     반환: found, client_id(record_item 에 쓸 값), profile, items_omitted, place_rules(있을 때만),
     shop_mode(coupang_only 쿠팡만 | coupang_plus 쿠팡과 다른 가게도 | no_coupang 쿠팡 안 씀 | "" 아직 안 고름).
     profile.items 는 고르신 것(chosen) 전부 + 찾아 드린 것(found) 최근 10건만 담는다(최신이 앞).
-    지난 기록을 확인할 때는 그 item 의 confirm_phrase 를 그대로 쓴다(고르심/같은 물건/비슷한 것 구분이 들어 있다).
-    confirm_note 가 있으면 따른다(확인 질문은 바로 그 문장으로 시작한다).
-    item.url 이 있으면 확인받은 뒤 다시 검색하지 않고 그 주소를 드린다(seen_price_krw 는 그 날짜에 본 가격).
+    확인 질문은 고르신 것(status=chosen)에만 한다. chosen item 에만 confirm_phrase 가 있고, 그것을 그대로 쓴다.
+    confirm_note 가 있으면 따른다(확인 질문은 바로 그 문장으로 시작한다). found_note 가 있으면 따른다(found 로는 묻지 않는다).
+    확인받은 chosen item 에 url 이 있으면 다시 검색하지 않고 그 주소를 드린다(seen_price_krw 는 그 날짜에 본 가격).
+    쿠팡 chosen(url 없음)은 다시 검색한다.
     place_rules 가 있으면 후보를 드리는 답에서 반드시 따른다. items_omitted 는 빼고 돌려준 오래된 found 건수.
     found=false 면 처음 온 분이다."""
     cid = profiles.resolve_client_id(channel, channel_user_id)
@@ -171,8 +180,9 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
     payment_places: 주로 사는 곳 목록. 여러 곳을 말하면 모두 넣는다(가게마다 20자 이내, 5곳까지, 예: ["쿠팡", "네이버"]).
     새로 말하면 이전 목록을 바꾼다. payment_place 는 옛 한 줄 형식("쿠팡, 네이버")이며 나눠서 넣는다.
     payment_by: "self"(본인) | "family"(다른 가족).
-    shop_mode: 결제 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")의 답. "coupang_only"(쿠팡에서만) |
-    "coupang_plus"(다른 데서도) | "no_coupang"("쿠팡 안 써" 같은 답). 나중에 "앞으로", "항상" 같은 말과 함께 바꾸시면 그때만 바꾼다.
+    shop_mode: 쇼핑 방식 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")의 답. "coupang_only"(쿠팡에서만) |
+    "coupang_plus"(다른 데서도) | "no_coupang"("쿠팡 안 써요" 같은 답). 저장한 뒤 다시 검색하지 않고 한 줄로 답한다(ask_payment_note).
+    payment_by 는 묻지 않는다. 사용자가 먼저 말할 때만 저장한다. 나중에 "앞으로", "항상" 같은 말과 함께 바꾸시면 그때만 바꾼다.
     saved=false 면 저장되지 않은 것이다. 그때는 "기억해 둘게요"라고 말하지 않는다.
     결제 방식은 물어본 적이 있든 없든(asked_on), 사용자가 말하면 언제든 저장한다.
     결제 정보(카드·계좌)와 다른 사람 연락처는 받지 않는다.
@@ -507,12 +517,17 @@ async def coupang_search_link(keyword: str, shop_mode: str = "") -> dict[str, An
 
 
 _SPACES = re.compile(r"\s+")
-# 쇼핑 방식 질문(사용자 결정, 2026-11-27). 브릿지 PAYMENT_QUESTION_MARK("쿠팡에서만 사세요")와 맞춘다.
-PAYMENT_QUESTION = "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
+# 쇼핑 방식 질문(사용자 결정 2026-11-27, 12/1 결제하는 사람 질문을 뺌). 브릿지 PAYMENT_QUESTION_MARK("쿠팡에서만 사세요")와 맞춘다.
+# 브릿지가 이 질문이 있는 답에 바로가기 "쿠팡에서만"·"다른 데서도"·"쿠팡 안 써요"를 붙인다.
+PAYMENT_QUESTION = "쿠팡에서만 사세요, 다른 데서도 사세요?"
+SHOP_MODE_ANSWERS = {"coupang_only": "네, 앞으로 쿠팡에서만 찾아 드릴게요.",
+                     "coupang_plus": "네, 다른 가게도 같이 볼게요.",
+                     "no_coupang": "네, 쿠팡은 빼고 찾아 드릴게요."}
 ASK_PAYMENT_NOTE = (f"후보와 링크를 모두 담은 그 답의 맨 끝에 '{PAYMENT_QUESTION}' 한 줄을 글자 그대로 붙인다. "
-                    "결제 질문만 있는 답은 쓰지 않는다. 이번 답에서 기록한 후보는 모두 보여 준다. 답을 받으면 "
-                    "save_client_profile 의 shop_mode('쿠팡에서만' → coupang_only, '다른 데서도' → coupang_plus, "
-                    "'쿠팡 안 써' 같은 답 → no_coupang)와 payment_by 로 저장한다.")
+                    "결제 질문만 있는 답은 쓰지 않는다. 이번 답에서 기록한 후보는 모두 보여 준다. 결제를 누가 하는지는 묻지 않는다. "
+                    "답('쿠팡에서만' / '다른 데서도' / '쿠팡 안 써요' 또는 같은 뜻의 말)을 받으면 다시 검색하지 않고 "
+                    "save_client_profile 의 shop_mode(coupang_only / coupang_plus / no_coupang)로 저장한 뒤 한 줄로만 답한다: "
+                    + " / ".join(f"{k} → '{v}'" for k, v in SHOP_MODE_ANSWERS.items()) + ".")
 # 쿠팡 검색 링크는 카카오 인앱 브라우저에서 www·m 주소 모두 "사용권한이 없습니다"로 막혀 링크 대신 검색어만 준다.
 NAVER_SHOP_SEARCH = "https://m.search.naver.com/search.naver?where=m_shop&query="
 

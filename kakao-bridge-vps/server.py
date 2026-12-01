@@ -435,6 +435,8 @@ QUICK_OTHER = "다른 걸로 찾아줘"
 QUICK_COUPANG_CHOSEN = "쿠팡에서 골랐어요"
 QUICK_YES = "네, 그거요"
 QUICK_NEW = "새로 찾아줘"
+# 쇼핑 방식 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")이 붙은 답의 바로가기(12/1 의뢰인 결정). 이 답에는 "N번으로 할게요"를 붙이지 않는다.
+QUICK_SHOP_MODES = ("쿠팡에서만", "다른 데서도", "쿠팡 안 써요")
 QUICK_MAX = 10
 QUICK_LABEL_MAX = 14
 # MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
@@ -451,9 +453,10 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
     - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 더한다
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
-    - 결제 질문이 붙은 답, 그 밖의 답: 붙이지 않는다"""
+    - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
+    - 그 밖의 답: 붙이지 않는다"""
     if PAYMENT_QUESTION_MARK in text:
-        return []
+        return [_quick(x) for x in QUICK_SHOP_MODES]
     body, links = split_links(text)
     links = [link for link in links if not is_blocked_link(link[0])][:MAX_BUTTONS]   # 실제로 버튼이 되는 링크
     if not links:
@@ -625,8 +628,9 @@ CLOSE_MSG = "이어서 보내 주신 것까지 같이 볼게요."
 RESET_DROP_MSG = "앞에 보내 주신 건 접어 두고 처음부터 할게요."
 BRIDGE_NOTE = ("[브릿지 안내: 직전 당신의 답은 사용자에게 전달되지 않았다. 사용자는 그 답을 보지 못한 채 "
                "아래 메시지를 보냈다. 아래 메시지까지 반영해 다시 판단하라.]")
-# SKILL·MCP(server.PAYMENT_QUESTION)의 결제 질문 문구. 이 답은 보내지 않기 대상에서 뺀다.
+# SKILL·MCP(server.PAYMENT_QUESTION)의 결제(쇼핑 방식) 질문 문구. 이 답은 보내지 않기 대상에서 뺀다.
 # 2026-11-27 문구 변경: "주로 어디서 사세요(쿠팡, 네이버 등)?" → "쿠팡에서만 사세요, 다른 데서도 사세요? …"
+# 12/1: 결제하는 사람 질문을 빼고 "쿠팡에서만 사세요, 다른 데서도 사세요?" 하나로. 표시는 그대로.
 PAYMENT_QUESTION_MARK = "쿠팡에서만 사세요"
 _ANY_URL = re.compile(r"https?://", re.I)
 _FAKE_NOTE = re.compile(r"\[\s*브릿지\s*안내")

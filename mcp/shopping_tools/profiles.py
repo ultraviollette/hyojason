@@ -479,13 +479,15 @@ def effective_shop_mode(profile: dict[str, Any] | None) -> str:
 
 def agent_view(profile: dict[str, Any] | None) -> tuple[dict[str, Any] | None, int]:
     """도구가 돌려줄 프로필. items 는 chosen 전부 + 최근 found 10건(최신이 앞). 반환: (프로필, 뺀 found 건수).
-    각 item 에 confirm_phrase(확인 문장)를 붙인다. 저장하지 않는 보기용 칸이다."""
+    chosen item 에만 confirm_phrase(확인 문장)를 붙인다. 저장하지 않는 보기용 칸이다.
+    12/1 의뢰인 결정: 보여 주기만 한 found 로 "지난번에 찾아 드렸던 … 말씀이세요?"를 묻지 않는다(사용자는 고른 것을 글로 알려
+    주지 않아 found 가 확인 질문에 쓰였다). found 는 이미 나온 조건(브랜드·옵션)을 다시 묻지 않는 데에만 쓴다."""
     if profile is None:
         return None, 0
     view = copy.deepcopy(profile)
     for it in view["items"]:
-        group = _confirm_group(it, view["items"]) if it["status"] == "found" and it.get("match") != "same" else None
-        it["confirm_phrase"] = confirm_phrase(it, group)
+        if it["status"] == "chosen":
+            it["confirm_phrase"] = confirm_phrase(it)
     found_kept, kept, omitted = 0, [], 0
     for it in view["items"]:
         if it["status"] == "chosen":

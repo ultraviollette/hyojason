@@ -611,9 +611,12 @@ def test_search_link_rules_by_shop_mode(monkeypatch) -> None:
 
 
 def test_payment_question_text_and_note() -> None:
-    assert server.PAYMENT_QUESTION == "쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?"
+    assert server.PAYMENT_QUESTION == "쿠팡에서만 사세요, 다른 데서도 사세요?"            # 12/1 결제하는 사람 질문을 뺌
     note = server.ASK_PAYMENT_NOTE
     assert server.PAYMENT_QUESTION in note and "no_coupang" in note and "coupang_only" in note and "coupang_plus" in note
+    assert "결제를 누가 하는지는 묻지 않는다" in note and "다시 검색하지 않고" in note
+    for line in ("네, 앞으로 쿠팡에서만 찾아 드릴게요.", "네, 다른 가게도 같이 볼게요.", "네, 쿠팡은 빼고 찾아 드릴게요."):
+        assert line in note
 
 
 def test_rules_forbid_extra_words_12_01() -> None:

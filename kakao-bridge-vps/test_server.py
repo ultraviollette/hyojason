@@ -1088,10 +1088,17 @@ def test_quick_replies_for_confirm_questions_only_yes_no_forms() -> None:
         assert "quickReplies" not in kakao_reply_body(q)["template"], q
 
 
-def test_no_quick_replies_when_payment_question_or_unnumbered_links() -> None:
+def test_shop_mode_question_gets_its_own_quick_replies_only() -> None:
+    """12/1: 쇼핑 방식 질문이 붙은 답에는 "쿠팡에서만"·"다른 데서도"·"쿠팡 안 써요"만(후보 바로가기 없음)."""
     pay = _cand_reply(2).replace("재고·도착일은 링크에서 확인하세요.",
-                                 "재고·도착일은 링크에서 확인하세요.\n쿠팡에서만 사세요, 다른 데서도 사세요? 결제는 직접 하세요, 가족분이 해 주세요?")
-    assert "quickReplies" not in kakao_reply_body(pay)["template"]
+                                 "재고·도착일은 링크에서 확인하세요.\n쿠팡에서만 사세요, 다른 데서도 사세요?")
+    body = kakao_reply_body(pay)
+    assert _quick_labels(body) == ["쿠팡에서만", "다른 데서도", "쿠팡 안 써요"]
+    assert all(q["messageText"] == q["label"] and q["action"] == "message" for q in body["template"]["quickReplies"])
+    assert len(_buttons(body)) == 2                                                     # 상품 버튼은 그대로
+
+
+def test_no_quick_replies_for_unnumbered_links() -> None:
     assert quick_replies_for(f"에스쁘아 쿠션 리필 · 지금 약 18,000원\n에스쁘아 공식몰: {P1}") == []   # 번호 없는 링크
 
 
