@@ -370,6 +370,22 @@ def _same_item(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return not (sa and sb and sa != sb)
 
 
+def _same_chosen(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """날짜와 상관없이 브랜드·이름·옵션·판매처가 모두 같은 고르신 기록(12/2 의뢰인 결정).
+    12/2 실사용: 어제와 오늘 같은 쌀 소면(쿠팡)을 골라 목록에 두 줄로 나왔다. 판매처는 글자가 같아야 같다고 본다
+    (_same_item 과 달리 한쪽이 비어 있어도 합치지 않는다. 지시가 '판매처가 같은'이다)."""
+    return (a.get("status") == "chosen" and b.get("status") == "chosen"
+            and (a.get("brand", ""), a.get("name", ""), a.get("options") or {}, a.get("seller", ""))
+            == (b.get("brand", ""), b.get("name", ""), b.get("options") or {}, b.get("seller", "")))
+
+
+def _fill_from(item: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
+    """새 기록에 없는 주소·값만 옛 기록에서 가져온다. 날짜는 새 것."""
+    return {**item, "url": item.get("url") or old.get("url", ""),
+            "seen_price_krw": item.get("seen_price_krw") if item.get("seen_price_krw") is not None
+            else old.get("seen_price_krw")}
+
+
 def _trim_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """최신이 앞. 50건을 넘으면 오래된 found 부터, 그래도 넘으면 오래된 chosen 을 지운다."""
     items = list(items)
@@ -386,6 +402,8 @@ def record_item(client_id: str, *, status: str, name: str, brand: str = "", opti
     합쳤는지: 같은 날 같은 브랜드·이름·옵션(판매처가 다르지 않은) 기록이 이미 있어 새 줄을 만들지 않았으면 True(로그용).
     chosen 은 같은 날 같은 브랜드·이름·옵션의 found 가 있으면 그 항목을 chosen 으로 바꾼다(두 줄로 남지 않게).
     판매처가 둘 다 적혀 있고 다르면 다른 기록이다(_same_item).
+    chosen 은 날짜가 달라도 브랜드·이름·옵션·판매처가 같은 chosen 이 있으면 그 줄을 지우고 새 줄 하나로 맨 앞에 둔다
+    (날짜는 오늘, 값·주소는 새로 있으면 새 것, 없으면 옛 것. _same_chosen). 이때도 합쳤는지는 True.
     ask_payment: 결제 방식을 아직 모르고(payment.by 비어 있음) 한 번도 묻지 않았을 때(asked_on 비어 있음)
     found 를 기록하는 첫 호출에서만 True 이고, 그 순간 asked_on 에 한국 날짜를 채운다. 그래서 한 답에서 후보를
     여러 개 기록해도, 대화가 새로 시작돼도, 사용자가 답하지 않아도 평생 한 번만 True 가 나온다."""
@@ -415,9 +433,17 @@ def record_item(client_id: str, *, status: str, name: str, brand: str = "", opti
                     "match": item["match"] or old["match"],
                     "seen_price_krw": item["seen_price_krw"] if item["seen_price_krw"] is not None
                     else old["seen_price_krw"]}
+        merged = match is not None
+        if item["status"] == "chosen":   # 다른 날 고르신 같은 물건은 한 줄로(같은 날 found 를 바꾼 경우에도)
+            for old in [x for x in items if _same_chosen(x, item)]:
+                item = _fill_from(item, old)   # items 는 최신이 앞이라 가장 최근 옛 기록의 값·주소가 먼저 채워진다
+                merged = True
+            items = [x for x in items if not _same_chosen(x, item)]
         cur["items"] = _trim_items([item, *items])
+        _write(cur)
+        return item, ask_payment, merged
     _write(cur)
-    return item, ask_payment, match is not None
+    return item, ask_payment, True
 
 
 def _what(item: dict[str, Any]) -> str:
@@ -484,9 +510,18 @@ def _korean_date(date: str) -> str:
 
 def chosen_rows(profile: dict[str, Any] | None, start: int = 1) -> tuple[list[dict[str, Any]], int, int]:
     """고르신 것(chosen)만 최신순으로, start 번째부터 CHOSEN_PAGE_SIZE 개. found 는 넣지 않는다.
+    같은 물건(_same_chosen)이 여러 줄이면 가장 최신 줄 하나로 보여 준다. 전체 수는 합친 뒤의 수.
     반환: (줄 목록, 전체 chosen 수, 실제 시작 번호). start 가 범위를 넘으면 마지막 쪽을 준다.
     줄: title(브랜드·이름 · 옵션, 30자), description(판매처 · 날짜 · 그때 본 값, 40자), url, coupang, keyword(쿠팡 검색어)."""
-    chosen = [x for x in (profile or {}).get("items") or [] if x.get("status") == "chosen"]   # items 는 최신이 앞
+    chosen: list[dict[str, Any]] = []
+    for x in (profile or {}).get("items") or []:   # items 는 최신이 앞
+        if x.get("status") != "chosen":
+            continue
+        k = next((i for i, y in enumerate(chosen) if _same_chosen(y, x)), None)
+        if k is None:
+            chosen.append(x)
+        else:   # 이미 두 줄로 들어간 옛 기록은 보여 줄 때만 하나로(최신 날짜). 파일은 고치지 않는다
+            chosen[k] = _fill_from(chosen[k], x)
     total = len(chosen)
     if not total:
         return [], 0, 1
