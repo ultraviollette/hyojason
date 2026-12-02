@@ -452,6 +452,63 @@ def _confirm_group(item: dict[str, Any], items: list[dict[str, Any]]) -> list[di
             and x["date"] == item["date"] and x.get("match", "") == item.get("match", "")]
 
 
+# ---------- 고르신 물건 목록(list_chosen, 2026-12-02 의뢰인 결정) ----------
+# 카카오 listCard 의 items 는 "최대 5개"(answer_json_format). 항목 title·description 의 글자 제한은 문서에 없어
+# 30·40자로 시작하고 실화면으로 맞춘다(사용자 결정).
+CHOSEN_PAGE_SIZE = 5
+CHOSEN_TITLE_MAX = 30
+CHOSEN_DESC_MAX = 40
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def is_coupang_seller(seller: str) -> bool:
+    return bool(_COUPANG.search(seller or ""))
+
+
+def chosen_what(item: dict[str, Any]) -> str:
+    """브랜드 + 이름. 이름이 이미 브랜드로 시작하면 브랜드를 다시 붙이지 않는다(브랜드 표기 둘 금지와 같은 뜻)."""
+    brand, name = (item.get("brand") or "").strip(), (item.get("name") or "").strip()
+    return name if not brand or name.startswith(brand) else f"{brand} {name}"
+
+
+def _korean_date(date: str) -> str:
+    try:
+        d = datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return f"{d.month}월 {d.day}일"
+
+
+def chosen_rows(profile: dict[str, Any] | None, start: int = 1) -> tuple[list[dict[str, Any]], int, int]:
+    """고르신 것(chosen)만 최신순으로, start 번째부터 CHOSEN_PAGE_SIZE 개. found 는 넣지 않는다.
+    반환: (줄 목록, 전체 chosen 수, 실제 시작 번호). start 가 범위를 넘으면 마지막 쪽을 준다.
+    줄: title(브랜드·이름 · 옵션, 30자), description(판매처 · 날짜 · 그때 본 값, 40자), url, coupang, keyword(쿠팡 검색어)."""
+    chosen = [x for x in (profile or {}).get("items") or [] if x.get("status") == "chosen"]   # items 는 최신이 앞
+    total = len(chosen)
+    if not total:
+        return [], 0, 1
+    start = max(1, int(start or 1))
+    if start > total:
+        start = ((total - 1) // CHOSEN_PAGE_SIZE) * CHOSEN_PAGE_SIZE + 1
+    rows = []
+    for it in chosen[start - 1:start - 1 + CHOSEN_PAGE_SIZE]:
+        what = chosen_what(it)
+        opts = " ".join(v for v in (it.get("options") or {}).values() if v)
+        title = f"{what} · {opts}" if opts else what
+        price = it.get("seen_price_krw")
+        desc = [it.get("seller") or "", _korean_date(it.get("date") or ""),
+                f"그때 본 값 {price:,}원" if isinstance(price, int) else ""]
+        rows.append({"title": _cut(title, CHOSEN_TITLE_MAX),
+                     "description": _cut(" · ".join(x for x in desc if x), CHOSEN_DESC_MAX),
+                     "url": it.get("url") or "", "seller": it.get("seller") or "",
+                     "coupang": is_coupang_seller(it.get("seller") or ""),
+                     "keyword": what})
+    return rows, total, start
+
+
 def has_coupang(profile: dict[str, Any] | None) -> bool:
     return bool(profile) and any(_COUPANG.search(x) for x in profile["payment"]["places"])
 

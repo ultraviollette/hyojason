@@ -1143,3 +1143,121 @@ def test_quick_order_matches_card_buttons_12_01() -> None:
     body = kakao_reply_body(reply)
     assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 11번가에서 보기", "2번 11번가에서 보기"]
     assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+
+
+# ---------- 고르신 물건 목록 → listCard, 들어오는 길, 즉시 응답 문구 (2026-12-02) ----------
+from server import ACK_CHOSEN_LIST, ACK_SHORT, ack_text, chosen_list_body  # noqa: E402
+
+# MCP list_chosen 의 card_text 꼴(가짜 값)
+CHOSEN_TEXT = "\n".join([
+    DISCLOSURE,
+    "고르신 물건이에요. (7개 중 1~5)",
+    "1) 메구리즘 증기 아이마스크 · 유자향",
+    "   쿠팡 · 12월 1일",
+    "2) ELO 플라워 텀블러 · 네이비 240ml",
+    "   11번가 · 11월 18일 · 그때 본 값 15,900원",
+    "3) 옛 귀마개",
+    "   롯데온 · 11월 12일",
+    f"1번 쿠팡 검색: {SEARCH_SHORT}",
+    "2번 11번가: https://www.11st.co.kr/products/7",
+    "3번 다시 찾기: 옛 귀마개 다시 찾아줘",
+    "더 보기: 고른 물건 6번부터",
+])
+
+
+def test_chosen_list_becomes_list_card_with_disclosure_first_and_no_quick_replies() -> None:
+    body = kakao_reply_body(CHOSEN_TEXT)
+    assert body == {"version": "2.0", "template": {"outputs": [
+        {"simpleText": {"text": DISCLOSURE}},
+        {"listCard": {
+            "header": {"title": "고르신 물건 (7개 중 1~5)"},
+            "items": [
+                {"title": "메구리즘 증기 아이마스크 · 유자향", "description": "쿠팡 · 12월 1일",
+                 "link": {"web": SEARCH_SHORT}},
+                {"title": "ELO 플라워 텀블러 · 네이비 240ml", "description": "11번가 · 11월 18일 · 그때 본 값 15,900원",
+                 "link": {"web": "https://www.11st.co.kr/products/7"}},
+                {"title": "옛 귀마개", "description": "롯데온 · 11월 12일",
+                 "action": "message", "messageText": "옛 귀마개 다시 찾아줘"},
+            ],
+            "buttons": [{"action": "message", "label": "더 보기", "messageText": "고른 물건 6번부터"}],
+        }},
+    ]}}
+
+
+def test_chosen_list_without_coupang_or_more_and_with_lost_indent() -> None:
+    text = "고르신 물건이에요. (1개)\n1) 텀블러\n11번가 · 12월 1일\n1번 11번가: https://www.11st.co.kr/products/7"
+    out = chosen_list_body(text)["template"]["outputs"]
+    assert len(out) == 1 and "buttons" not in out[0]["listCard"]                 # 대가성 문구·더 보기 없음
+    assert out[0]["listCard"]["items"][0]["description"] == "11번가 · 12월 1일"   # 앞 공백이 빠져도 받는다
+
+
+@pytest.mark.parametrize("broken", [
+    CHOSEN_TEXT.replace("2) ELO", "3) ELO"),                                     # 번호가 건너뜀
+    CHOSEN_TEXT.replace("3번 다시 찾기: 옛 귀마개 다시 찾아줘\n", ""),             # 누를 곳이 없는 항목
+    CHOSEN_TEXT + "\n다른 것도 찾아 드릴까요?",                                  # 덧붙인 말
+    "\n".join(["고르신 물건이에요. (6개)"] + [f"{i}) 물건{i}\n{i}번 가게: https://shop.test/{i}" for i in range(1, 7)]),
+])
+def test_broken_chosen_list_falls_back_to_text_and_buttons_without_quick_replies(broken) -> None:
+    assert chosen_list_body(broken) is None
+    body = kakao_reply_body(broken)
+    assert "listCard" not in json.dumps(body, ensure_ascii=False)
+    assert "quickReplies" not in body["template"]
+
+
+def test_empty_chosen_message_is_plain_text() -> None:
+    msg = "아직 골라 두신 물건이 없어요. 후보를 보시고 'N번으로 할게요'를 눌러 주시면 여기에 모여요."
+    assert kakao_reply_body(msg) == kakao_text_body(msg)
+
+
+@pytest.mark.parametrize("reply", ["네, 2번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.",
+                                   "네, 쿠팡에서 고르신 걸로 적어 뒀어요."])
+def test_recorded_reply_gets_my_chosen_quick_reply(reply) -> None:
+    body = kakao_reply_body(reply)
+    assert body["template"]["quickReplies"] == [{"action": "message", "label": "내가 고른 물건",
+                                                 "messageText": "내가 고른 물건"}]
+
+
+@pytest.mark.parametrize("said,ack", [
+    ("내가 고른 물건", ACK_CHOSEN_LIST), ("  고른 물건 6번부터 ", ACK_CHOSEN_LIST),
+    ("1번으로 할게요", ACK_SHORT), ("12번으로 할게요", ACK_SHORT), ("쿠팡에서 골랐어요", ACK_SHORT),
+    ("쿠팡에서만", ACK_SHORT), ("다른 데서도", ACK_SHORT), ("쿠팡 안 써요", ACK_SHORT), ("네, 그거요", ACK_SHORT),
+    ("새로 찾아줘", QUICK_ACK), ("다른 걸로 찾아줘", QUICK_ACK), ("내가 고른 물건 보여줘", QUICK_ACK),
+    ("1번으로 할게요!", QUICK_ACK), ("살색 내의", QUICK_ACK),
+])
+def test_ack_text_exact_words_only(said, ack) -> None:
+    assert ack_text(said) == ack
+
+
+def test_ack_text_with_photo_is_default() -> None:
+    assert ack_text("내가 고른 물건", has_images=True) == QUICK_ACK
+
+
+def test_ack_texts_are_exact() -> None:
+    assert ACK_CHOSEN_LIST == "고르신 물건 모아 올게요."
+    assert ACK_SHORT == "네, 잠시만요."
+
+
+def test_chosen_list_end_to_end_ack_then_list_card_callback() -> None:
+    async def run() -> tuple[dict, list[dict]]:
+        callbacks: list[dict] = []
+
+        async def handler(req: httpx.Request) -> httpx.Response:
+            if req.url.host == "hermes.test":
+                return httpx.Response(200, json={"output_text": CHOSEN_TEXT})
+            callbacks.append(json.loads(req.content))
+            return httpx.Response(200, json={"status": "SUCCESS"})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        app = create_app(Settings(hermes_api_url=HERMES, hermes_api_key="k", kakao_bot_secret="s", **FAST),
+                         client=client)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bridge") as bridge:
+                r = await bridge.post("/kakao/skill?secret=s", json={"userRequest": {
+                    "utterance": "내가 고른 물건", "callbackUrl": CALLBACK, "user": {"id": "u"}}})
+                await asyncio.wait_for(app.state.drain(), timeout=2)
+        await client.aclose()
+        return r.json(), callbacks
+
+    ack, callbacks = asyncio.run(run())
+    assert ack == {"version": "2.0", "useCallback": True, "data": {"text": ACK_CHOSEN_LIST}}
+    assert callbacks == [kakao_reply_body(CHOSEN_TEXT)] and "listCard" in callbacks[0]["template"]["outputs"][1]

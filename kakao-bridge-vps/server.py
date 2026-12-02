@@ -43,6 +43,12 @@ log = logging.getLogger("hyojason.bridge")
 
 # 카카오 관리자센터 블록의 Callback 설정 "응답대기 메시지"와 같은 문구로 맞춘다 (둘 중 어느 쪽이 보이는지 문서에 없음).
 QUICK_ACK = "가게 몇 군데 돌아보고 올게요. 길면 2~3분 걸려요.\n여쭤볼 게 있으면 먼저 물어볼게요. 다른 일 보고 계세요 🐾"
+# 정해진 말에는 다른 즉시 응답을 쓴다(12/2 의뢰인 결정). 글자가 정확히 같을 때만(앞뒤 공백 무시), 사진이 있으면 QUICK_ACK.
+# "새로 찾아줘"·"다른 걸로 찾아줘"와 그 밖의 말은 다시 찾으므로 QUICK_ACK 그대로.
+ACK_CHOSEN_LIST = "고르신 물건 모아 올게요."   # "내가 고른 물건", "고른 물건 N번부터"
+ACK_SHORT = "네, 잠시만요."                     # 바로가기로 오는 나머지 말(기록·저장·확인)
+_ACK_CHOSEN_MORE = re.compile(r"^고른 물건 \d+번부터$")
+_ACK_CHOOSE = re.compile(r"^\d+번으로 할게요$")
 NO_CALLBACK_MSG = "지금은 답이 늦어지고 있어요. 블록에 Callback API 설정을 켜 주세요."
 FAIL_MSG = "죄송해요, 지금은 찾기가 어려워요. 잠시 뒤에 다시 말씀해 주세요."
 EMPTY_MSG = "답을 만들지 못했어요. 다시 한 번 말씀해 주세요."
@@ -442,6 +448,10 @@ QUICK_LABEL_MAX = 14
 # MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
 # "…그걸로 보실래요, 다시 찾아볼까요?"(비슷한 것)는 "네, 그거요"가 맞지 않아 붙이지 않는다.
 _CONFIRM_Q = re.compile(r"^지난번.*(말씀이세요|맞으세요)\s*[?？]$")
+# 고른 것을 적어 둔 한 줄(SKILL 7-a: "네, N번으로 적어 뒀어요. …" / "네, 쿠팡에서 고르신 걸로 적어 뒀어요.")에
+# 바로가기 "내가 고른 물건" 하나를 붙인다. 누르면 고르신 물건 목록이 나온다(12/2 의뢰인 결정).
+QUICK_MY_CHOSEN = "내가 고른 물건"
+_RECORDED = re.compile(r"^네, .*적어 뒀어요")
 
 
 def _quick(label: str) -> dict[str, str]:
@@ -461,6 +471,8 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     links = [link for link in links if not is_blocked_link(link[0])][:MAX_BUTTONS]   # 실제로 버튼이 되는 링크
     if not links:
         first = (body or "").strip().split("\n", 1)[0].strip()
+        if _RECORDED.match(first):   # "N번으로 할게요"·"쿠팡에서 골랐어요"에 답한 한 줄: 모아 보기로 들어오는 길
+            return [_quick(QUICK_MY_CHOSEN)]
         return [_quick(QUICK_YES), _quick(QUICK_NEW)] if _CONFIRM_Q.match(first) else []
     numbers = sorted({n for n in (candidate_number(h)[0] for _, h in links) if n})
     search = any(is_coupang_search_link(u) for u, _ in links)
@@ -471,6 +483,18 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     return [_quick(x) for x in labels[:QUICK_MAX]]
 
 
+def ack_text(text: str, has_images: bool = False) -> str:
+    """즉시 응답(useCallback 응답의 data.text) 문구."""
+    t = (text or "").strip()
+    if has_images:
+        return QUICK_ACK
+    if t == QUICK_MY_CHOSEN or _ACK_CHOSEN_MORE.match(t):
+        return ACK_CHOSEN_LIST
+    if _ACK_CHOOSE.match(t) or t in (QUICK_COUPANG_CHOSEN, *QUICK_SHOP_MODES, QUICK_YES):
+        return ACK_SHORT
+    return QUICK_ACK
+
+
 def _with_quick(reply: dict[str, Any], text: str) -> dict[str, Any]:
     quick = quick_replies_for(text)
     if quick:
@@ -478,9 +502,82 @@ def _with_quick(reply: dict[str, Any], text: str) -> dict[str, Any]:
     return reply
 
 
+# ---------- 고르신 물건 목록 → listCard (2026-12-02 의뢰인 결정) ----------
+# MCP list_chosen 이 정해진 꼴의 글(card_text)을 주고, 에이전트가 그대로 답으로 쓴다. 첫 줄 표식을 보고 listCard 로 바꾼다.
+# 표식·줄 꼴은 mcp/shopping_tools/server.py 의 CHOSEN_LIST_MARK·CHOSEN_MORE_LINE·CHOSEN_AGAIN_LINE 과 같아야 한다.
+# 카카오 문서(answer_json_format) ListCard: header 필수, items "최대 5개", buttons "세로 정렬 시 최대 3개".
+# ListItem: link("클릭시 작동하는 링크"), action "block or message", message 는 "사용자의 발화로 messageText를 내보냅니다".
+# 항목 title·description 글자 제한은 문서에 없다(MCP 가 30·40자로 자른다. 실화면으로 맞춘다).
+# 꼴을 읽지 못하면 지금처럼 글 + 버튼으로 보내되 바로가기는 붙이지 않는다.
+CHOSEN_LIST_MARK = "고르신 물건이에요."
+CHOSEN_HEADER = "고르신 물건"
+CHOSEN_MORE_LABEL = "더 보기"
+CHOSEN_LIST_MAX = 5
+_CHOSEN_TITLE = re.compile(r"^(\d+)\) (.+)$")
+_CHOSEN_LINK = re.compile(r"^(\d+)번 [^:\n]+: (https?://\S+)$")
+_CHOSEN_AGAIN = re.compile(r"^(\d+)번 다시 찾기: (.+)$")
+_CHOSEN_MORE = re.compile(r"^더 보기: (.+)$")
+
+
+def _chosen_lines(text: str) -> list[str]:
+    """대가성 문구와 빈 줄을 뺀 줄들(앞 공백은 남긴다)."""
+    return [x.rstrip() for x in (text or "").strip().split("\n") if x.strip() and x.strip() != DISCLOSURE]
+
+
+def is_chosen_list(text: str) -> bool:
+    lines = _chosen_lines(text)
+    return bool(lines) and lines[0].strip().startswith(CHOSEN_LIST_MARK)
+
+
+def chosen_list_body(text: str) -> dict[str, Any] | None:
+    """고르신 물건 글 → listCard 응답. 꼴이 하나라도 어긋나면 None."""
+    lines = _chosen_lines(text)
+    if not lines or not lines[0].strip().startswith(CHOSEN_LIST_MARK):
+        return None
+    header = f"{CHOSEN_HEADER} {lines[0].strip()[len(CHOSEN_LIST_MARK):].strip()}".strip()
+    items: list[dict[str, Any]] = []
+    more = ""
+    for raw in lines[1:]:
+        line = raw.strip()
+        if m := _CHOSEN_TITLE.match(line):
+            if int(m.group(1)) != len(items) + 1:
+                return None
+            items.append({"title": m.group(2).strip()})
+        elif m := _CHOSEN_AGAIN.match(line):
+            n = int(m.group(1))
+            if not 1 <= n <= len(items) or "link" in items[n - 1] or "action" in items[n - 1]:
+                return None
+            items[n - 1].update({"action": "message", "messageText": m.group(2).strip()})
+        elif m := _CHOSEN_LINK.match(line):
+            n, url = int(m.group(1)), m.group(2).rstrip(_TRAIL)
+            if (not 1 <= n <= len(items) or "link" in items[n - 1] or "action" in items[n - 1]
+                    or is_blocked_link(url)):
+                return None
+            items[n - 1]["link"] = {"web": url}
+        elif m := _CHOSEN_MORE.match(line):
+            more = m.group(1).strip()
+        elif items and "description" not in items[-1] and "link" not in items[-1] and "action" not in items[-1]:
+            items[-1]["description"] = line   # 항목 바로 아래 줄(앞 공백이 빠져도 받는다)
+        else:
+            return None
+    if not 1 <= len(items) <= CHOSEN_LIST_MAX or any("link" not in x and "action" not in x for x in items):
+        return None
+    card: dict[str, Any] = {"header": {"title": header}, "items": items}
+    if more:
+        card["buttons"] = [{"action": "message", "label": CHOSEN_MORE_LABEL, "messageText": more}]
+    outputs: list[dict[str, Any]] = []
+    if any(is_coupang_partners_link(x["link"]["web"]) for x in items if "link" in x):
+        outputs.append({"simpleText": {"text": DISCLOSURE}})   # 쿠팡 파트너스 링크가 있으면 대가성 문구가 맨 앞
+    outputs.append({"listCard": card})
+    return {"version": "2.0", "template": {"outputs": outputs}}
+
+
 def kakao_reply_body(text: str) -> dict[str, Any]:
     """Hermes 답변 → 카카오 응답. 링크가 없으면 simpleText 그대로, 있으면 본문은 글로, 링크는 버튼으로.
-    답 내용에 맞는 바로가기 버튼(quickReplies)을 template 에 붙인다."""
+    답 내용에 맞는 바로가기 버튼(quickReplies)을 template 에 붙인다.
+    고르신 물건 목록(첫 줄 표식)은 listCard 로 보내고 바로가기를 붙이지 않는다(읽지 못하면 글 + 버튼, 바로가기 없음)."""
+    if is_chosen_list(text):
+        return chosen_list_body(text) or _kakao_reply_outputs(text)
     return _with_quick(_kakao_reply_outputs(text), text)
 
 
@@ -888,7 +985,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         if images and Path(s.utterance_shape_flag).expanduser().exists():
             log.info(utterance_shape_line(m.seq, raw_text, images))
         schedule(user_id)
-        return JSONResponse({"version": "2.0", "useCallback": True, "data": {"text": QUICK_ACK}})
+        return JSONResponse({"version": "2.0", "useCallback": True, "data": {"text": ack_text(text, bool(images))}})
 
     async def not_found(_: Request, __: Exception) -> Response:
         return PlainTextResponse("not found", status_code=404)

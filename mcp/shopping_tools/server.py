@@ -9,6 +9,7 @@
   check_product            사용자가 보낸 링크 하나를 읽고 Jev 게이트(재고·국내발송·기한·금지조건) 통과 여부
   check_candidates         웹 검색 후보 최대 3개를 동시에 읽고 낼지(show)·붙일 말(say)을 정함
   record_item              찾아 드린(found)·고르신(chosen) 물건 기록 (칸·50건 상한을 코드로 강제)
+  list_chosen              고르신 물건(chosen) 목록 → 정해진 꼴의 글(card_text). 브릿지가 카카오 listCard 로 바꾼다
 
 실행:  uv run --project mcp python -m shopping_tools.server   (stdio)
 """
@@ -529,6 +530,70 @@ async def coupang_search_link(keyword: str, shop_mode: str = "") -> dict[str, An
                 "next_step": COUPANG_LINK_ONLY_UNAVAILABLE_NEXT if only else COUPANG_LINK_UNAVAILABLE_NEXT}
     return {"status": "ok", "url": r["url"], "disclosure": coupang_partners.DISCLOSURE,
             "rules": COUPANG_LINK_ONLY_RULES if only else COUPANG_LINK_RULES}
+
+
+# ---------- 고르신 물건 목록(list_chosen, 2026-12-02 의뢰인 결정) ----------
+# 12/1 부터 바로가기 "N번으로 할게요"로 고른 것(chosen)이 쌓인다. 어르신이 보기 쉽게 카카오 listCard 로 보여 준다.
+# 프로필은 MCP 만 읽고, 브릿지는 에이전트의 글만 받는다. 그래서 이 도구가 정해진 꼴의 글(card_text)을 만들고,
+# 에이전트는 그것을 글자 그대로 답으로 쓰고, 브릿지가 첫 줄 표식(CHOSEN_LIST_MARK)을 보고 listCard 로 바꾼다.
+# 표식·줄 꼴은 브릿지(kakao-bridge-vps/server.py)와 같아야 한다. 바꿀 때는 둘 다 바꾼다.
+# 쿠팡에서 고른 것은 주소를 저장하지 않으므로(약관) 보여 줄 때마다 쿠팡 검색 링크(deeplink)를 만들어 붙이고,
+# 못 만들면 누르면 "<이름> 쿠팡에서 다시 찾아줘"가 보내지게 한다(의뢰인 결정 (가), 안 되면 (나)).
+CHOSEN_LIST_MARK = "고르신 물건이에요."
+CHOSEN_EMPTY_MSG = "아직 골라 두신 물건이 없어요. 후보를 보시고 'N번으로 할게요'를 눌러 주시면 여기에 모여요."
+CHOSEN_MORE_LINE = "더 보기: 고른 물건 {n}번부터"
+CHOSEN_AGAIN_LINE = "{i}번 다시 찾기: {text}"
+LIST_CHOSEN_NOTE = ("card_text 를 글자 그대로 답 전체로 쓴다. 앞뒤에 인사·설명·질문을 붙이지 않고, 줄을 바꾸거나 고치거나 빼지 않는다"
+                    "(카카오에서 목록 카드가 된다). 주소는 글자 하나 바꾸지 않는다. record_item·다른 검색 도구는 부르지 않는다. "
+                    "사용자가 '고른 물건 N번부터'라고 하면 list_chosen(start=N) 을 부른다.")
+_list_log = logging.getLogger("hyojason.list_chosen")
+if not _list_log.handlers:
+    _lh = logging.StreamHandler(sys.stderr)
+    _lh.setFormatter(logging.Formatter("%(message)s"))
+    _list_log.addHandler(_lh)
+    _list_log.setLevel(logging.INFO)
+    _list_log.propagate = False
+
+
+@mcp.tool()
+async def list_chosen(client_id: str, start: int = 1) -> dict[str, Any]:
+    """사용자가 고른 물건(chosen) 목록을 보여 줄 때 부른다. 예: "내가 고른 물건"(바로가기), "내 기록 보여줘",
+    "내가 고른 거 보여줘", "지난번에 산 거 뭐였지"처럼 목록을 보고 싶어 하는 말. 지난 물건을 다시 사려는 말
+    ("지난번에 산 거 또 사고 싶어")은 목록이 아니라 평소 흐름(확인 질문·다시 찾기)이다.
+    client_id 는 resolve_client 가 준 값(카카오 user_id 를 넣어도 찾는다). start: 몇 번째부터(바로가기 "고른 물건 6번부터" → 6).
+    찾아 드리기만 한 것(found)은 넣지 않는다. 최신순 5개씩.
+    반환: status("ok" | "empty"), card_text, note. card_text 를 글자 그대로 답 전체로 쓴다(note)."""
+    cid = client_id if profiles.get_profile(client_id) is not None else profiles.resolve_client_id("kakao", client_id)
+    profile = profiles.get_profile(cid) if cid else None
+    rows, total, start = profiles.chosen_rows(profile, start)
+    if not rows:
+        _list_log.info("path=list_chosen outcome=%s total=0", "empty" if profile else "no_profile")
+        return {"status": "empty", "card_text": CHOSEN_EMPTY_MSG, "note": LIST_CHOSEN_NOTE}
+
+    coupang_rows = [r for r in rows if r["coupang"]]
+    links = await asyncio.gather(*(coupang_partners.search_link(r["keyword"]) for r in coupang_rows))
+    for r, link in zip(coupang_rows, links):
+        r["url"] = link["url"] if link.get("status") == "ok" else ""
+
+    end = start + len(rows) - 1
+    count = f"{total}개" if total <= profiles.CHOSEN_PAGE_SIZE else f"{total}개 중 {start}~{end}"
+    lines = [f"{CHOSEN_LIST_MARK} ({count})"]
+    for i, r in enumerate(rows, 1):
+        lines += [f"{i}) {r['title']}", f"   {r['description']}"]
+    for i, r in enumerate(rows, 1):
+        if r["url"]:
+            lines.append(f"{i}번 {'쿠팡 검색' if r['coupang'] else (r['seller'] or '가게')}: {r['url']}")
+        else:   # 주소 없는 옛 기록, 쿠팡 검색 링크를 못 만든 쿠팡 기록: 누르면 다시 찾기
+            again = f"{r['keyword']} 쿠팡에서 다시 찾아줘" if r["coupang"] else f"{r['keyword']} 다시 찾아줘"
+            lines.append(CHOSEN_AGAIN_LINE.format(i=i, text=again))
+    if end < total:
+        lines.append(CHOSEN_MORE_LINE.format(n=end + 1))
+    coupang_ok = sum(1 for r in coupang_rows if r["url"])
+    if coupang_ok:   # 쿠팡 파트너스 링크가 있는 답은 맨 첫 줄이 대가성 문구(브릿지는 이 줄을 말풍선으로 앞에 둔다)
+        lines.insert(0, coupang_partners.DISCLOSURE)
+    _list_log.info("path=list_chosen outcome=ok total=%d shown=%d coupang_link=%d coupang_again=%d",
+                   total, len(rows), coupang_ok, len(coupang_rows) - coupang_ok)
+    return {"status": "ok", "card_text": "\n".join(lines), "note": LIST_CHOSEN_NOTE}
 
 
 _SPACES = re.compile(r"\s+")
