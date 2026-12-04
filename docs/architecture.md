@@ -17,7 +17,10 @@
 | AI Gateway | Hermes `model.base_url` | 모델 호출 로그·캐시·비용 관측 |
 
 ## 사용자별 맞춤 설계
-1. 브릿지가 카카오 `userRequest.user.id`를 메시지 앞에 `[channel=kakao user_id=…]`로 붙여 Hermes에 넘긴다 (그리고 `conversation: kakao-<id>`로 대화 맥락 분리).
+1. 브릿지가 카카오 `userRequest.user.id`를 메시지 앞에 `[channel=kakao user_id=…]`로 붙여 Hermes에 넘긴다. 대화 맥락은 Hermes `conversation` ID 로 나눈다(VPS 브릿지 `kakao-bridge-vps/server.py`):
+   - ID 는 `kakao-<사용자ID>-<시작시각>-<난수>`. 마지막 메시지로부터 30분(`SESSION_IDLE_S`)이 지나거나, "처음부터"·"새로 시작"을 받거나, 브릿지가 재시작되면 새 ID 로 바꾼다. 프로필(items·payment 등)은 MCP `clients/` 에 따로 있어 대화가 바뀌어도 남는다.
+   - 새 대화의 첫 턴에는 브릿지가 `[브릿지 안내: …]` 를 붙인다: 마지막 대화 후 얼마나 지났는지(옛 값·링크를 그대로 쓰지 말 것), 그리고 바로가기("N번으로 할게요" 등)를 눌렀으면 그 바로가기가 붙어 있던 마지막 후보 답·확인 질문의 내용. 이 기억은 브릿지 메모리에만 24시간 둔다(파일·로그에 쓰지 않음).
+   - 옛 Cloudflare Worker(`kakao-bridge/`)는 `conversation: kakao-<id>` 하나로 고정해 쓴다. 위 규칙은 VPS 브릿지에만 있다.
 2. 스킬 0단계에서 `resolve_client(channel, channel_user_id)` → 없으면 짧은 온보딩(이름·사이즈·싫어하는 것·배송 지역) 후 `save_client_profile`.
 3. 이후 모든 판단(되묻기 생략, `violates_profile` 금지어, 기본 기한, 결제 링크 수신자)은 프로필을 읽어서 한다.
 4. 아버지는 같은 봇에 다른 카카오 ID로 들어오면 자동으로 다른 프로필. 다른 집 부모님도 동일.

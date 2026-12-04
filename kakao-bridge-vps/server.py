@@ -659,16 +659,18 @@ class Conversations:
     def _new_id(self, user_id: str, t: float) -> str:
         return f"kakao-{user_id}-{int(t)}-{uuid.uuid4().hex[:6]}"
 
-    def current(self, user_id: str) -> tuple[str, bool]:
-        """메시지 도착 시 호출. (conversation, 새로 시작했는지)"""
+    def current(self, user_id: str) -> tuple[str, bool, float | None]:
+        """메시지 도착 시 호출. (conversation, 새로 시작했는지, 비운 시간)
+        비운 시간: 30분이 지나 새 대화가 됐을 때만 마지막 메시지로부터 지난 초. 처음 온 사람·재시작 뒤·이어지는 대화는 None."""
         t = self._now()
         cur = self._s.get(user_id)
         new = cur is None or t - cur[1] >= self._idle
+        gap = t - cur[1] if cur is not None and new else None
         conv = self._new_id(user_id, t) if new else cur[0]
         self._s[user_id] = (conv, t)
         if len(self._s) > 500:  # 30분 넘게 조용한 사용자는 어차피 새 대화라 지운다
             self._s = {u: v for u, v in self._s.items() if t - v[1] < self._idle}
-        return conv, new
+        return conv, new, gap
 
     def reset(self, user_id: str) -> str:
         t = self._now()
@@ -759,6 +761,8 @@ class Incoming:
     conversation: str
     arrived: float                 # time.monotonic()
     done: bool = False             # 콜백을 이미 불렀는지 (메시지마다 정확히 한 번)
+    new_conv: bool = False         # 이 메시지로 새 Hermes 대화가 시작됐는지(30분 지남·재시작 뒤 첫 메시지)
+    idle_gap: float | None = None  # 30분이 지나 새 대화가 됐을 때 마지막 메시지로부터 지난 초(재시작 뒤는 None)
 
 
 def compose_turn(batch: list[Incoming], note: str = "") -> str:
@@ -785,6 +789,206 @@ class UserQueue:
     epoch: int = 0                 # "처음부터"가 오면 올린다. 처리 중이던 턴의 답은 보내지 않는다
 
 
+# ---------- 오랜만의 첫 턴과 마지막 후보 답 (2026-12-04 의뢰인 결정) ----------
+# 30분이 지나면 새 Hermes 대화가 된다(SESSION_IDLE_S). 그러면 후보를 받고 한참 뒤에 누른 "N번으로 할게요"가 앞 답을 몰라
+# 기록되지 않았다(SKILL 7-a 되묻기). 니꼬쌤 피드백: 시간으로 지우지 말고 기억을 유지하되, 옛 링크는 다시 확인하게 하라.
+#  B. 새 대화의 첫 턴에 마지막 대화 후 얼마나 지났는지와 "옛 값을 그대로 쓰지 말라"를 붙인다.
+#  C. 브릿지가 사용자별 마지막 후보 답·확인 질문을 기억했다가, 새 대화에서 그 답의 바로가기 말이 오면 그 내용을 붙인다.
+# 기억은 메모리에만 둔다. 쿠팡 파트너스 API 의 상품명·링크가 들어 있어 파일·로그에 쓰지 않는다(약관상 저장 금지).
+# 브릿지가 재시작되면 사라진다(그때는 SKILL 7-a 되묻기).
+RECALL_KEEP_S = 24 * 60 * 60   # 답한 지 이만큼 지난 기억은 쓰지 않고 버린다
+RECALL_MAX_USERS = 500         # 넘으면 24시간 지난 사람부터, 그래도 넘으면 오래 조용한 사람부터 지운다
+RECALL_SAID_MAX = 4            # 요청 글로 남기는 사용자 메시지 수(최근 것)
+RECALL_SAID_CHARS = 200        # 메시지 하나의 글자 수 상한
+RECALL_NAME_CHARS = 100        # 후보 이름 줄 글자 수 상한
+_CANDIDATE_LINE = re.compile(r"^\s*([1-9])\)\s*(\S.*)$")   # 본문의 "1) 제품 이름 · 옵션 · 가격"
+_BUTTON_WORDS = {QUICK_OTHER, QUICK_COUPANG_CHOSEN, QUICK_YES, QUICK_NEW, QUICK_MY_CHOSEN, *QUICK_SHOP_MODES}
+
+IDLE_NOTE = ("[브릿지 안내: 마지막 대화 후 {ago} 지났다. 앞에서 드린 값·재고·링크는 지금과 다를 수 있으니 그대로 다시 쓰지 말고, "
+             "필요하면 다시 찾는다. 다만 고르신 것을 기록하는 일(7-a)과 확인받은 지난 물건 다시 드리기(1-d)는 SKILL 대로 다시 찾지 않고 한다.]")
+_RECALL_HEAD = "[브릿지 안내: 이 대화에는 앞 답이 없다. 사용자가 누른 \"{word}\"는 {ago} 전 {what}의 바로가기다. 그때 사용자가 한 말: {said}."
+CHOOSE_NOTE = (_RECALL_HEAD + " 그 답의 {n}번 후보: {cand}. 이것을 바로 앞 답의 {n}번 후보로 보고 SKILL 7-a 대로 기록한다. 다시 찾지 않는다.]")
+COUPANG_CHOSEN_NOTE = (_RECALL_HEAD + " 그 답에는 '쿠팡에서 찾아보기' 버튼이 있었다. SKILL 7-a 대로 그때 사용자가 한 말로 쿠팡에서 고르신 것을 "
+                       "기록한다. 다시 찾지 않는다.]")
+OTHER_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 다시 찾고, 이 후보들은 뺀다.]")
+CONFIRM_NOTE = (_RECALL_HEAD + " 그 질문의 답으로 보고 SKILL 1단계 확인 질문 뒤 흐름(맞으면 1-d, 새로 찾으면 처음부터)을 따른다.]")
+COUPANG_ITEM_RULE = ("(쿠팡 상품 후보: 쿠팡 기록 규칙대로 name 은 그때 사용자가 한 말에서, seller=\"쿠팡\", "
+                     "쿠팡 상품명·주소·가격은 기록하지 않는다)")
+
+
+def ago_text(seconds: float) -> str:
+    """1시간 안이면 "N분", 넘으면 "약 N시간"."""
+    if seconds < 3600:
+        return f"{max(1, int(seconds // 60))}분"
+    return f"약 {round(seconds / 3600)}시간"
+
+
+@dataclass
+class Candidate:
+    number: int
+    name: str        # 본문의 "N) …" 줄(번호 뺀 것). 없으면 ""
+    seller: str      # 버튼에 쓰는 사이트 이름
+    url: str
+    coupang: bool    # 쿠팡 파트너스 상품 주소(쿠팡 검색 버튼은 아님)
+
+
+@dataclass
+class LastAnswer:
+    at: float                      # 답을 보낸 시각(now())
+    said: list[str]                # 그때 이 대화에서 사용자가 한 말(오래된 것부터)
+    candidates: list[Candidate] = field(default_factory=list)   # 후보 답일 때
+    coupang_search: bool = False   # 후보 답에 쿠팡 검색 버튼이 있었는지
+    question: str = ""             # 확인 질문 답일 때 그 문장
+
+
+def parse_candidates(text: str) -> tuple[list[Candidate], bool]:
+    """답에서 번호 붙은 후보(바로가기 "N번으로 할게요"가 붙는 것)와 쿠팡 검색 버튼 유무를 읽는다."""
+    body, links = split_links(text)
+    names: dict[int, str] = {}
+    for line in body.split("\n"):
+        m = _CANDIDATE_LINE.match(line)
+        if m and int(m.group(1)) not in names:
+            names[int(m.group(1))] = m.group(2).strip()[:RECALL_NAME_CHARS]
+    links = [link for link in links if not is_blocked_link(link[0])][:MAX_BUTTONS]   # 실제로 버튼이 되는 링크
+    cands: dict[int, Candidate] = {}
+    for url, hint in links:
+        n, rest = candidate_number(hint)
+        if n and n not in cands and not is_coupang_search_link(url):
+            cands[n] = Candidate(n, names.get(n, ""), site_name(url, rest), url, is_coupang_partners_link(url))
+    return [cands[n] for n in sorted(cands)], any(is_coupang_search_link(u) for u, _ in links)
+
+
+def confirm_question(text: str) -> str:
+    """확인 질문 답(바로가기 "네, 그거요"·"새로 찾아줘"가 붙는 것)이면 그 첫 줄, 아니면 ""."""
+    body, links = split_links(text)
+    if PAYMENT_QUESTION_MARK in text or any(not is_blocked_link(u) for u, _ in links):
+        return ""
+    first = (body or "").strip().split("\n", 1)[0].strip()
+    return first if _CONFIRM_Q.match(first) else ""
+
+
+def _said_text(said: list[str]) -> str:
+    return " / ".join(f"\"{s}\"" for s in said) or "(알 수 없음)"
+
+
+def _cand_text(c: Candidate) -> str:
+    out = f"{c.name or '(이름 줄 없음)'} / 판매처 {c.seller} / 주소 {c.url}"
+    return f"{out} {COUPANG_ITEM_RULE}" if c.coupang else out
+
+
+class Recall:
+    """사용자별 마지막 후보 답·확인 질문과, 지금 대화에서 사용자가 한 말. 메모리에만 둔다(파일·로그에 쓰지 않는다)."""
+
+    def __init__(self, now: Callable[[], float] = time.time, keep_s: float = RECALL_KEEP_S,
+                 max_users: int = RECALL_MAX_USERS) -> None:
+        self._now, self._keep, self._max = now, keep_s, max_users
+        self._said: dict[str, tuple[str, list[str]]] = {}   # user_id -> (conversation, 사용자가 한 말)
+        self._answer: dict[str, LastAnswer] = {}            # 마지막 후보 답
+        self._confirm: dict[str, LastAnswer] = {}           # 마지막 확인 질문
+        self._touched: dict[str, float] = {}
+
+    def __len__(self) -> int:
+        return len(self._touched)
+
+    def seed(self, user_id: str, conversation: str, said: list[str]) -> None:
+        """새 대화에서 옛 답을 이어 쓸 때, 그때 사용자가 한 말을 이 대화의 앞말로 둔다(다음 후보 답의 요청 글이 된다)."""
+        self._said[user_id] = (conversation, list(said)[-RECALL_SAID_MAX:])
+
+    def remember(self, user_id: str, conversation: str, turn: list["Incoming"], reply: str) -> None:
+        """사용자에게 실제로 나간 답마다 부른다."""
+        t = self._now()
+        conv, said = self._said.get(user_id, (conversation, []))
+        said = list(said) if conv == conversation else []
+        for m in turn:
+            text = m.text.strip()
+            if _ACK_CHOOSE.match(text) or text in _BUTTON_WORDS or _ACK_CHOSEN_MORE.match(text):
+                continue                   # 바로가기 말은 요청 글이 아니다
+            if text or m.images:
+                said.append((text or "(사진)")[:RECALL_SAID_CHARS])
+        said = said[-RECALL_SAID_MAX:]
+        self._said[user_id] = (conversation, said)
+        cands, search = parse_candidates(reply)
+        if cands or search:
+            self._answer[user_id] = LastAnswer(t, list(said), cands, search)
+        question = confirm_question(reply)
+        if question:
+            self._confirm[user_id] = LastAnswer(t, list(said), question=question)
+        self._touched[user_id] = t
+        self._prune(t)
+
+    def answer(self, user_id: str) -> LastAnswer | None:
+        return self._fresh(self._answer, user_id)
+
+    def confirm(self, user_id: str) -> LastAnswer | None:
+        return self._fresh(self._confirm, user_id)
+
+    def forget(self, user_id: str) -> None:
+        for d in (self._said, self._answer, self._confirm, self._touched):
+            d.pop(user_id, None)
+
+    def _fresh(self, d: dict[str, LastAnswer], user_id: str) -> LastAnswer | None:
+        a = d.get(user_id)
+        if a is not None and self._now() - a.at >= self._keep:
+            del d[user_id]
+            return None
+        return a
+
+    def _prune(self, t: float) -> None:
+        if len(self._touched) <= self._max:
+            return
+        for u in [u for u, at in self._touched.items() if t - at >= self._keep]:
+            self.forget(u)
+        for u, _ in sorted(self._touched.items(), key=lambda kv: kv[1])[:max(0, len(self._touched) - self._max)]:
+            self.forget(u)
+
+
+def recall_notes(recall: Recall, user_id: str, batch: list["Incoming"]) -> tuple[list[str], list[str], list[str] | None]:
+    """새 대화의 첫 턴에 붙일 브릿지 안내. (안내 문장들, 종류들, 이 대화의 앞말로 둘 옛 말 또는 None).
+    같은 대화(30분 이내)에서는 아무것도 붙이지 않는다(대화에 이미 있다)."""
+    if not any(m.new_conv for m in batch):
+        return [], [], None
+    notes, kinds, seed = [], [], None
+    gap = next((m.idle_gap for m in batch if m.idle_gap is not None), None)
+    if gap is not None:                    # 재시작 뒤·처음 온 사람은 비운 시간을 모른다
+        notes.append(IDLE_NOTE.format(ago=ago_text(gap)))
+        kinds.append("idle")
+    word = next((m.text.strip() for m in reversed(batch)
+                 if _ACK_CHOOSE.match(m.text.strip()) or m.text.strip() in (QUICK_COUPANG_CHOSEN, QUICK_OTHER,
+                                                                             QUICK_YES, QUICK_NEW)), "")
+    now = recall._now()
+    if word in (QUICK_YES, QUICK_NEW):
+        c = recall.confirm(user_id)
+        if c is not None:
+            notes.append(CONFIRM_NOTE.format(word=word, ago=ago_text(now - c.at), what=f"확인 질문 \"{c.question}\"",
+                                             said=_said_text(c.said)))
+            kinds.append("last_confirm")
+            seed = c.said
+        return notes, kinds, seed
+    a = recall.answer(user_id) if word else None
+    if a is None:
+        return notes, kinds, seed
+    head = dict(word=word, ago=ago_text(now - a.at), what="답", said=_said_text(a.said))
+    note = ""
+    if _ACK_CHOOSE.match(word):
+        n = int(re.match(r"\d+", word).group())
+        c = next((c for c in a.candidates if c.number == n), None)
+        if c is not None:
+            note = CHOOSE_NOTE.format(**head, n=n, cand=_cand_text(c))
+    elif word == QUICK_COUPANG_CHOSEN:
+        if a.coupang_search:
+            note = COUPANG_CHOSEN_NOTE.format(**head)
+    else:                                  # 다른 걸로 찾아줘
+        cands = [f"{c.number}) {_cand_text(c)}" for c in a.candidates]
+        if a.coupang_search:
+            cands.append("쿠팡 검색 버튼")
+        note = OTHER_NOTE.format(**head, cands="; ".join(cands))
+    if note:
+        notes.append(note)
+        kinds.append("last_candidates")
+        seed = a.said
+    return notes, kinds, seed
+
+
 # ---------- app ----------
 
 def _log(path: str, outcome: str, started: float) -> None:
@@ -797,6 +1001,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     tasks: set[asyncio.Task] = set()  # 백그라운드 태스크가 GC 되지 않도록 참조 유지
     user_locks = UserLocks()           # 콜백 없는 동기 경로에서만 쓴다
     conversations = Conversations(now=now)
+    recall = Recall(now=now)           # 마지막 후보 답·확인 질문 (메모리에만)
     queues: dict[str, UserQueue] = {}
     seq = iter(range(1, 1 << 62))
 
@@ -866,17 +1071,20 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         if q is None or q.busy or not q.pending:
             return
         batch, q.pending, q.timer, q.busy = q.pending, [], None, True
-        log.info("path=batch seq=%d-%d size=%d", batch[0].seq, batch[-1].seq, len(batch))
-        spawn(run_turn(user_id, batch))
+        notes, kinds, seed = recall_notes(recall, user_id, batch)
+        log.info("path=batch seq=%d-%d size=%d%s", batch[0].seq, batch[-1].seq, len(batch),
+                 f" hint={','.join(kinds)}" if kinds else "")   # 안내 내용은 남기지 않는다
+        spawn(run_turn(user_id, batch, notes, seed))
 
-    async def run_turn(user_id: str, batch: list[Incoming]) -> None:
+    async def run_turn(user_id: str, batch: list[Incoming], hints: list[str] | None = None,
+                       seed: list[str] | None = None) -> None:
         q = queues[user_id]
         epoch = q.epoch
         try:
             for m in batch[:-1]:                       # 합쳐진 앞 메시지는 바로 닫는다(답은 맨 끝에 붙는다)
                 await send_callback(m, kakao_text_body(CLOSE_MSG), "closed_merged")
             last = batch[-1]
-            note = BRIDGE_NOTE if q.suppressed_prev else ""
+            note = "\n".join([*([BRIDGE_NOTE] if q.suppressed_prev else []), *(hints or [])])
             turn = [*q.carry, *batch]                  # 답을 보내지 않은 턴의 메시지(이미 콜백을 닫음)를 앞에 다시 넣는다
             q.suppressed_prev, q.carry = False, []
             images = [u for m in turn for u in m.images]  # 사진은 반드시 같은 턴에
@@ -903,6 +1111,10 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
                     outcome += ",payment_q_no_links"   # 결제 질문만 있는 답(후보 없음). 답은 그대로 보내고 로그로 남긴다
                 if ok and is_links_only(reply):
                     outcome += ",links_only"           # 본문 없이 링크만 온 답. 기본 문구가 대신 나간다(로그로 남긴다)
+                if ok:                                 # 사용자에게 나간 답만 기억한다
+                    if seed is not None:
+                        recall.seed(user_id, last.conversation, seed)
+                    recall.remember(user_id, last.conversation, turn, reply)
                 await send_callback(last, kakao_reply_body(reply), outcome)
         finally:
             q.busy = False
@@ -955,11 +1167,12 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         if is_reset(text) and not images:
             reset_user(user_id)
             conversations.reset(user_id)
+            recall.forget(user_id)
             _log("skill", "reset", started)
             return JSONResponse(kakao_text_body(RESET_MSG))
 
         # 대화 ID 는 Hermes 를 부를 때가 아니라 메시지가 도착한 시점에 정한다.
-        conversation, new_conv = conversations.current(user_id)
+        conversation, new_conv, idle_gap = conversations.current(user_id)
 
         # 콜백을 못 쓰는 상황(설정 안 됨)이면 합치지 않고 동기 응답을 시도하되 4.5초에서 끊는다.
         if not callback_url:
@@ -976,7 +1189,8 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return JSONResponse(kakao_reply_body(reply))
 
         # 비동기 경로: 즉시 ack → 잠깐 기다렸다 합쳐서 Hermes → 마지막 메시지의 callbackUrl 로 최종 답
-        m = Incoming(next(seq), text, images, str(callback_url), conversation, started)
+        m = Incoming(next(seq), text, images, str(callback_url), conversation, started,
+                     new_conv=new_conv, idle_gap=idle_gap)
         q = queues.setdefault(user_id, UserQueue(pending=[]))
         merged = 1 if (q.pending or q.busy) else 0
         q.pending.append(m)
@@ -1000,6 +1214,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     app.state.queues = queues
     app.state.user_locks = user_locks
     app.state.conversations = conversations
+    app.state.recall = recall
     return app
 
 

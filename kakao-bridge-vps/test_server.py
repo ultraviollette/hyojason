@@ -1261,3 +1261,241 @@ def test_chosen_list_end_to_end_ack_then_list_card_callback() -> None:
     ack, callbacks = asyncio.run(run())
     assert ack == {"version": "2.0", "useCallback": True, "data": {"text": ACK_CHOSEN_LIST}}
     assert callbacks == [kakao_reply_body(CHOSEN_TEXT)] and "listCard" in callbacks[0]["template"]["outputs"][1]
+
+
+# ---------- 오랜만의 첫 턴 안내(B)와 마지막 후보 답 기억(C), 2026-12-04 ----------
+from server import (COUPANG_ITEM_RULE, IDLE_NOTE, Incoming, Recall, ago_text,  # noqa: E402
+                    parse_candidates)
+
+WEB_REPLY = ("살구색 보디수트로 두 개 찾았어요.\n"
+             "1) 스킨 보디수트 · 살구색 M · 지금 약 18,900원\n"
+             "2) 발레 레오타드 · 살구색 M · 지금 약 24,500원\n\n"
+             "1번 11번가: https://www.11st.co.kr/products/1\n"
+             "2번 G마켓: https://item.gmarket.co.kr/Item?goodscode=2")
+CP_PRODUCT = "https://link.coupang.com/re/AFFSDP?lptag=AF1&pageKey=99"
+CP_SEARCH = "https://link.coupang.com/a/abc123"
+COUPANG_REPLY = (f"{DISCLOSURE}\n1) 쌀소면 800g · 지금 약 5,900원\n2) 소면 3입 · 지금 약 7,000원\n\n"
+                 f"1번 쿠팡: {CP_PRODUCT}\n2번 11번가: https://www.11st.co.kr/products/7")
+SEARCH_ONLY_REPLY = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. "
+                     f"'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n\n쿠팡 검색: {CP_SEARCH}")
+
+
+def _run_clock(h: _Hermes, steps, restart_steps=None) -> None:
+    """시계를 움직일 수 있는 _run. steps(send, clock). send(text) 는 메시지 하나를 보내고 처리가 끝날 때까지 기다린다.
+    restart_steps 가 있으면 같은 가짜 Hermes·시계로 새 앱(재시작)을 띄워 이어서 돌린다."""
+    clock = _Clock()
+
+    async def one(steps_fn) -> None:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(h.handler))
+        app = create_app(Settings(hermes_api_url=HERMES, **FAST), client=client, now=clock)
+        n = iter(range(len(h.callbacks) + 1, 1 << 30))
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bridge") as bridge:
+                async def send(text: str) -> None:
+                    await bridge.post("/kakao/skill", json=_text("mom", text, next(n)))
+                    await asyncio.wait_for(app.state.drain(), timeout=3)
+                await steps_fn(send, clock)
+        await client.aclose()
+
+    async def run() -> None:
+        await one(steps)
+        if restart_steps:
+            await one(restart_steps)
+    asyncio.run(run())
+
+
+def _turn_text(call: dict) -> str:
+    """Hermes 에 간 글에서 [channel=…] 줄을 뺀 것."""
+    return call["text"].split("\n", 1)[1]
+
+
+def _notes(call: dict) -> list[str]:
+    return [line for line in _turn_text(call).split("\n") if line.startswith("[브릿지 안내")]
+
+
+def test_choose_within_30_minutes_gets_no_note() -> None:
+    h = _Hermes([WEB_REPLY, "네, 2번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 29 * 60
+        await send("2번으로 할게요")
+    _run_clock(h, steps)
+    assert _turn_text(h.calls[1]) == "2번으로 할게요"                       # 같은 대화: 안내 없음
+    assert h.calls[0]["conversation"] == h.calls[1]["conversation"]
+
+
+def test_choose_after_30_minutes_gets_idle_and_candidate_notes() -> None:
+    h = _Hermes([WEB_REPLY, "네, 2번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 40 * 60
+        await send("2번으로 할게요")
+    _run_clock(h, steps)
+    assert h.calls[0]["conversation"] != h.calls[1]["conversation"]
+    idle, choose = _notes(h.calls[1])
+    assert idle == IDLE_NOTE.format(ago="40분")
+    assert choose == ("[브릿지 안내: 이 대화에는 앞 답이 없다. 사용자가 누른 \"2번으로 할게요\"는 40분 전 답의 바로가기다. "
+                      "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\". 그 답의 2번 후보: 발레 레오타드 · 살구색 M · 지금 약 24,500원 / "
+                      "판매처 G마켓 / 주소 https://item.gmarket.co.kr/Item?goodscode=2. 이것을 바로 앞 답의 2번 후보로 보고 "
+                      "SKILL 7-a 대로 기록한다. 다시 찾지 않는다.]")
+    assert _turn_text(h.calls[1]).endswith("\n2번으로 할게요")              # 안내 뒤에 사용자 말
+
+
+def test_choose_missing_number_gets_only_idle_note() -> None:
+    h = _Hermes([WEB_REPLY, "어떤 걸 고르셨는지 물건 이름을 알려 주세요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 31 * 60
+        await send("3번으로 할게요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[1]) == [IDLE_NOTE.format(ago="31분")]           # 3번은 없었다 → SKILL 7-a 되묻기
+
+
+def test_memory_older_than_24_hours_is_not_used() -> None:
+    h = _Hermes([WEB_REPLY, "어떤 걸 고르셨는지 물건 이름을 알려 주세요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 24 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[1]) == [IDLE_NOTE.format(ago="약 24시간")]
+
+
+def test_coupang_product_candidate_note_carries_coupang_rule() -> None:
+    h = _Hermes([COUPANG_REPLY, "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("쌀 소면 찾아줘")
+        clock.t += 3 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    idle, choose = _notes(h.calls[1])
+    assert idle == IDLE_NOTE.format(ago="약 3시간")
+    assert "\"쌀 소면 찾아줘\"" in choose and f"판매처 쿠팡 / 주소 {CP_PRODUCT} {COUPANG_ITEM_RULE}" in choose
+
+
+def test_coupang_search_only_answer() -> None:
+    h = _Hermes([SEARCH_ONLY_REPLY, "네, 쿠팡에서 고르신 걸로 적어 뒀어요.", SEARCH_ONLY_REPLY,
+                 "어떤 걸 고르셨는지 물건 이름을 알려 주세요."])
+
+    async def steps(send, clock):
+        await send("쌀 소면")
+        clock.t += 45 * 60
+        await send("쿠팡에서 골랐어요")
+        clock.t += 1
+        await send("두부면도")
+        clock.t += 45 * 60
+        await send("1번으로 할게요")                                        # 번호 붙은 후보가 없던 답
+    _run_clock(h, steps)
+    idle, chosen = _notes(h.calls[1])
+    assert chosen == ("[브릿지 안내: 이 대화에는 앞 답이 없다. 사용자가 누른 \"쿠팡에서 골랐어요\"는 45분 전 답의 바로가기다. "
+                      "그때 사용자가 한 말: \"쌀 소면\". 그 답에는 '쿠팡에서 찾아보기' 버튼이 있었다. SKILL 7-a 대로 "
+                      "그때 사용자가 한 말로 쿠팡에서 고르신 것을 기록한다. 다시 찾지 않는다.]")
+    assert _notes(h.calls[2]) == []                                         # 같은 대화
+    assert _notes(h.calls[3]) == [IDLE_NOTE.format(ago="45분")]
+
+
+def test_other_after_30_minutes_lists_all_and_keeps_original_request() -> None:
+    h = _Hermes([WEB_REPLY, COUPANG_REPLY, "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 2 * 3600
+        await send("다른 걸로 찾아줘")
+        clock.t += 2 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    other = _notes(h.calls[1])[1]
+    assert "그때 드린 후보: 1) 스킨 보디수트" in other and "; 2) 발레 레오타드" in other
+    assert other.endswith("그때 사용자가 한 말로 같은 물건을 다시 찾고, 이 후보들은 뺀다.]")
+    choose = _notes(h.calls[2])[1]
+    assert "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\"." in choose          # 바로가기 말이 아니라 처음 요청
+
+
+def test_confirm_answer_after_30_minutes() -> None:
+    q = "지난번 ELO 플라워 텀블러 네이비 240ml 맞으세요?"
+    h = _Hermes([q, "ELO 플라워 텀블러 · 네이비 240ml\n\n11번가: https://www.11st.co.kr/products/1"])
+
+    async def steps(send, clock):
+        await send("텀블러 또 사고 싶어")
+        clock.t += 50 * 60
+        await send("네, 그거요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[1])[1] == (
+        "[브릿지 안내: 이 대화에는 앞 답이 없다. 사용자가 누른 \"네, 그거요\"는 50분 전 확인 질문 "
+        f"\"{q}\"의 바로가기다. 그때 사용자가 한 말: \"텀블러 또 사고 싶어\". 그 질문의 답으로 보고 SKILL 1단계 확인 질문 뒤 "
+        "흐름(맞으면 1-d, 새로 찾으면 처음부터)을 따른다.]")
+
+
+def test_restart_forgets_and_gives_no_idle_note() -> None:
+    h = _Hermes([WEB_REPLY, "어떤 걸 고르셨는지 물건 이름을 알려 주세요."])
+
+    async def before(send, clock):
+        await send("살구색 보디수트 찾아줘")
+
+    async def after(send, clock):
+        clock.t += 40 * 60
+        await send("2번으로 할게요")
+    _run_clock(h, before, after)
+    assert _turn_text(h.calls[1]) == "2번으로 할게요"                       # 비운 시간을 모르고 기억도 없다
+
+
+def test_reset_word_forgets_last_answer() -> None:
+    h = _Hermes([WEB_REPLY, "양말 찾았어요.", "어떤 걸 고르셨는지 물건 이름을 알려 주세요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 60
+        await send("처음부터")
+        clock.t += 60
+        await send("양말")
+        clock.t += 40 * 60
+        await send("2번으로 할게요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[2]) == [IDLE_NOTE.format(ago="40분")]
+
+
+def test_hint_log_has_kind_only(caplog) -> None:
+    h = _Hermes([WEB_REPLY, "네, 2번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 40 * 60
+        await send("2번으로 할게요")
+    with caplog.at_level(logging.INFO, logger="hyojason.bridge"):
+        _run_clock(h, steps)
+    batches = [r.getMessage() for r in caplog.records if r.getMessage().startswith("path=batch")]
+    assert batches[0] == "path=batch seq=1-1 size=1"
+    assert batches[1] == "path=batch seq=2-2 size=1 hint=idle,last_candidates"
+    for leaked in ("gmarket", "레오타드", "보디수트"):
+        assert leaked not in caplog.text
+
+
+def test_parse_candidates_reads_numbers_names_and_search_button() -> None:
+    cands, search = parse_candidates(COUPANG_REPLY)
+    assert [(c.number, c.name, c.seller, c.coupang) for c in cands] == [
+        (1, "쌀소면 800g · 지금 약 5,900원", "쿠팡", True), (2, "소면 3입 · 지금 약 7,000원", "11번가", False)]
+    assert search is False
+    assert parse_candidates(SEARCH_ONLY_REPLY) == ([], True)
+    assert parse_candidates("네, 2번으로 적어 뒀어요.") == ([], False)
+
+
+def test_ago_text() -> None:
+    assert [ago_text(s) for s in (30, 31 * 60, 3599, 3600, 5400, 24 * 3600)] == [
+        "1분", "31분", "59분", "약 1시간", "약 2시간", "약 24시간"]
+
+
+def test_recall_user_cap() -> None:
+    clock = _Clock()
+    r = Recall(now=clock, max_users=3)
+    for i in range(5):
+        clock.t += 60
+        r.remember(f"u{i}", "c", [Incoming(i, "양말", [], "cb", "c", 0.0)], WEB_REPLY)
+    assert len(r) == 3 and r.answer("u0") is None and r.answer("u4") is not None   # 오래 조용한 사람부터
+    clock.t += 24 * 3600
+    r.remember("u9", "c", [Incoming(9, "양말", [], "cb", "c", 0.0)], WEB_REPLY)
+    assert len(r) == 1                                                       # 24시간 지난 사람은 먼저 지운다
