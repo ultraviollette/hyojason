@@ -468,7 +468,7 @@ def test_numbered_labels_fit_14_chars_and_keep_number_after_blocked_link() -> No
 
 
 def test_quick_ack_text_is_exact() -> None:
-    assert QUICK_ACK == "가게 몇 군데 돌아보고 올게요. 길면 2~3분 걸려요.\n여쭤볼 게 있으면 먼저 물어볼게요. 다른 일 보고 계세요 🐾"
+    assert QUICK_ACK == "가게 몇 군데 돌아보고 올게요. 1분쯤 걸려요.\n여쭤볼 게 있으면 먼저 물어볼게요. 다른 일 보고 계세요 🐾"
 
 
 # ---------- 메시지 합치기 ----------
@@ -1499,3 +1499,75 @@ def test_recall_user_cap() -> None:
     clock.t += 24 * 3600
     r.remember("u9", "c", [Incoming(9, "양말", [], "cb", "c", 0.0)], WEB_REPLY)
     assert len(r) == 1                                                       # 24시간 지난 사람은 먼저 지운다
+
+
+# ---------- 사용법 질문: 브릿지가 바로 답한다 (2026-12-04) ----------
+from server import HOWTO_MSG, is_howto  # noqa: E402
+
+
+def test_howto_text_is_exact() -> None:
+    assert HOWTO_MSG == (
+        "효자손 쓰는 법이에요 🐾\n\n"
+        "· 다 쓴 물건은 사진을 찍어 보내 주세요. 상표나 이름이 보이게 찍으면 더 정확해요.\n"
+        "· 사진이 없으면 말로 알려 주세요. \"겨울 실내 슬리퍼 235\"처럼 크기나 색을 같이 말해 주시면 좋아요.\n"
+        "· 찾는 데 1분쯤 걸려요. 결제는 보내 드린 버튼을 눌러 직접 하시면 돼요. 결제는 제가 하지 않아요.\n"
+        "· 고른 물건은 아래 '채널 메뉴'의 '고른 물건'에서 다시 볼 수 있어요.")
+    assert len(HOWTO_MSG) <= 480                    # simpleText 하나로 나간다(나뉘지 않음)
+
+
+def test_howto_words_answer_immediately_without_hermes() -> None:
+    async def steps(clock, send):
+        for word in ("어떻게 쓰는 거야?", "사용법", "사용 방법", "어떻게 써", "어떻게 써요",
+                     " 사용법? ", "어떻게 써요.", "어떻게 쓰는 거야??", "사용 방법？"):
+            reply, called = await send(word)
+            assert called is None, word                                   # Hermes 를 부르지 않는다
+            assert "useCallback" not in reply                             # 콜백 없이 바로 답한다
+            assert reply["template"]["outputs"] == [{"simpleText": {"text": HOWTO_MSG}}]
+            assert "quickReplies" not in reply["template"]                # 바로가기 없음
+            assert DISCLOSURE not in json.dumps(reply, ensure_ascii=False)  # 대가성 문구 없음
+    _run_session(steps)
+
+
+def test_howto_mixed_with_other_words_goes_to_hermes() -> None:
+    async def steps(clock, send):
+        for said in ("섬유유연제 어떻게 써", "사용법 알려줘", "어떻게 써요 이거"):
+            reply, called = await send(said)
+            assert called is not None, said                               # 평소대로 Hermes 로
+            assert reply["useCallback"] is True
+    _run_session(steps)
+    assert not is_howto("섬유유연제 어떻게 써") and not is_howto("사용방법")  # 가운데 띄어쓰기는 무시하지 않는다
+
+
+def test_howto_keeps_session_clock_and_last_candidates() -> None:
+    h = _Hermes([WEB_REPLY, "네, 2번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 20 * 60
+        await send("사용법")                       # 30분 시계를 늘리지 않는다
+        clock.t += 20 * 60
+        await send("2번으로 할게요")                # 마지막 진짜 메시지로부터 40분: 새 대화
+    _run_clock(h, steps)
+    assert len(h.calls) == 2                                               # 사용법은 Hermes 에 가지 않았다
+    assert h.calls[0]["conversation"] != h.calls[1]["conversation"]
+    idle, choose = _notes(h.calls[1])
+    assert idle == IDLE_NOTE.format(ago="40분")
+    assert "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\". 그 답의 2번 후보: 발레 레오타드" in choose  # 기억이 남아 있다
+    assert "사용법" not in _turn_text(h.calls[1])
+
+
+def test_howto_log_has_kind_only_and_works_without_callback(caplog) -> None:
+    h = _Hermes([])
+
+    async def steps(bridge, app):
+        r = await bridge.post("/kakao/skill", json={"userRequest": {"utterance": "사용 방법?", "user": {"id": "mom"}}})
+        assert r.json()["template"]["outputs"][0]["simpleText"]["text"] == HOWTO_MSG   # 콜백 없는 경로도 바로
+        r = await bridge.post("/kakao/skill", json=_text("mom", "어떻게 써요", 1))
+        assert r.json()["template"]["outputs"][0]["simpleText"]["text"] == HOWTO_MSG
+    with caplog.at_level(logging.INFO, logger="hyojason.bridge"):
+        _run(h, steps)
+    lines = [r.getMessage() for r in caplog.records]
+    assert [x.split(" duration_ms=")[0] for x in lines] == ["path=batch outcome=howto"] * 2
+    assert h.calls == [] and h.callbacks == []
+    for leaked in ("사용", "어떻게"):
+        assert leaked not in caplog.text

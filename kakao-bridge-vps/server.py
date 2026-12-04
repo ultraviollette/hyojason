@@ -42,7 +42,8 @@ from starlette.routing import Route
 log = logging.getLogger("hyojason.bridge")
 
 # 카카오 관리자센터 블록의 Callback 설정 "응답대기 메시지"와 같은 문구로 맞춘다 (둘 중 어느 쪽이 보이는지 문서에 없음).
-QUICK_ACK = "가게 몇 군데 돌아보고 올게요. 길면 2~3분 걸려요.\n여쭤볼 게 있으면 먼저 물어볼게요. 다른 일 보고 계세요 🐾"
+# 12/4: "길면 2~3분" → "1분쯤"(의뢰인 결정). 관리자센터의 응답대기 메시지도 같이 바꿔야 같아진다.
+QUICK_ACK = "가게 몇 군데 돌아보고 올게요. 1분쯤 걸려요.\n여쭤볼 게 있으면 먼저 물어볼게요. 다른 일 보고 계세요 🐾"
 # 정해진 말에는 다른 즉시 응답을 쓴다(12/2 의뢰인 결정). 글자가 정확히 같을 때만(앞뒤 공백 무시), 사진이 있으면 QUICK_ACK.
 # "새로 찾아줘"·"다른 걸로 찾아줘"와 그 밖의 말은 다시 찾으므로 QUICK_ACK 그대로.
 ACK_CHOSEN_LIST = "고르신 물건 모아 올게요."   # "내가 고른 물건", "고른 물건 N번부터"
@@ -642,6 +643,24 @@ def is_reset(text: str) -> bool:
     return _RESET_NOISE.sub("", text) in _RESET_WORDS
 
 
+# ---------- 사용법 질문 (2026-12-04 의뢰인 결정) ----------
+# "처음부터"처럼 Hermes 를 부르지 않고 정해진 글로 바로 답한다(콜백 없이 스킬 응답으로). 세션은 건드리지 않는다:
+# 30분 시계(Conversations)·마지막 후보 기억(Recall)·대기 중인 메시지 모두 그대로 둔다.
+# 쿠팡 링크가 없으므로 대가성 문구를 붙이지 않고, 바로가기(quickReplies)도 붙이지 않는다.
+HOWTO_MSG = ("효자손 쓰는 법이에요 🐾\n\n"
+             "· 다 쓴 물건은 사진을 찍어 보내 주세요. 상표나 이름이 보이게 찍으면 더 정확해요.\n"
+             "· 사진이 없으면 말로 알려 주세요. \"겨울 실내 슬리퍼 235\"처럼 크기나 색을 같이 말해 주시면 좋아요.\n"
+             "· 찾는 데 1분쯤 걸려요. 결제는 보내 드린 버튼을 눌러 직접 하시면 돼요. 결제는 제가 하지 않아요.\n"
+             "· 고른 물건은 아래 '채널 메뉴'의 '고른 물건'에서 다시 볼 수 있어요.")
+_HOWTO_WORDS = {"어떻게 쓰는 거야", "사용법", "사용 방법", "어떻게 써", "어떻게 써요"}
+_HOWTO_EDGE = re.compile(r"^[\s?？.]+|[\s?？.]+$")
+
+
+def is_howto(text: str) -> bool:
+    """앞뒤 공백·물음표·마침표만 무시하고 글 전체가 사용법 말과 같을 때. 가운데 띄어쓰기는 그대로 본다."""
+    return _HOWTO_EDGE.sub("", text) in _HOWTO_WORDS
+
+
 class Conversations:
     """사용자별 Hermes conversation ID.
 
@@ -1170,6 +1189,12 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             recall.forget(user_id)
             _log("skill", "reset", started)
             return JSONResponse(kakao_text_body(RESET_MSG))
+
+        # 사용법 질문: Hermes 를 부르지 않고 바로 답한다. 대화 ID 를 정하기 전이라 30분 시계·기억이 그대로 남는다.
+        # 로그에는 종류만 남긴다(발화는 남기지 않는다).
+        if is_howto(text) and not images:
+            _log("batch", "howto", started)
+            return JSONResponse(kakao_text_body(HOWTO_MSG))
 
         # 대화 ID 는 Hermes 를 부를 때가 아니라 메시지가 도착한 시점에 정한다.
         conversation, new_conv, idle_gap = conversations.current(user_id)
