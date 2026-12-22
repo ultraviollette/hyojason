@@ -9,110 +9,148 @@
 <meta name="theme-color" content="#b1dafd">
 <link rel="icon" href="hyojason-icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=Jua&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;800&display=swap">
 <style>
-  /* 어르신이 보시는 화면: 본문 20px 이상, 누르는 곳 56px 이상, 어두운 화면 설정이어도 늘 밝게 */
+  /* 어르신이 보시는 화면: 본문 20px 이상, 누르는 곳은 크게, 어두운 화면 설정이어도 늘 밝게. 글꼴은 함렛 하나만 쓴다 */
   :root {
     color-scheme: only light;
-    --sky: #b1dafd; --ink: #1c3048; --soft: #40566f; --white: #ffffff;
-    --blue: #1a5f9e; --kakao: #fee500; --kakao-text: #191919; --pink: #ffe3e2;
+    --sky: #b1dafd; --yellow: #fee500; --ink: #1c3048; --black: #22201a; --line: #8f8b90; --white: #fff; --bubble: #edf1f5;
+    --foot: 124px; --move: .9s cubic-bezier(.6, 0, .2, 1);
   }
   * { box-sizing: border-box; min-width: 0; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--white); color: var(--ink);
-    font: 1.25rem/1.65 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    font: 500 1.25rem/1.65 Hahmlet, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", serif;
     word-break: keep-all; overflow-wrap: break-word;
   }
-  h1, h2, h3, .kakao { font-family: Jua, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-weight: 400; }
-  h1, h2, h3, p, ol, ul, dl { margin: 0; }
-  ol, ul { list-style: none; padding: 0; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
-  .band { padding: 56px 0; }
-  h2 { font-size: clamp(2rem, 1.6rem + 1.8vw, 2.625rem); line-height: 1.25; margin-bottom: 28px; }
-  a:focus-visible { outline: 4px solid var(--blue); outline-offset: 3px; }
+  h1, h2, h3, p, ol, dl, dd { margin: 0; }
+  ol { list-style: none; padding: 0; }
+  h2, h3, dt, .kakao { font-weight: 800; letter-spacing: -.03em; }
+  :focus-visible { outline: 4px solid #1a5f9e; outline-offset: 4px; }
 
-  /* 쿠팡 파트너스 대가성 문구: 게시물 최상단에, 본문과 구별되게(2026-11-24 최종승인 반려 사유) */
-  .disclosure-top { background: var(--ink); color: var(--white); font-size: 1.0625rem; font-weight: 700; line-height: 1.5; padding: 12px 0; }
-
-  .hero { background: var(--sky); overflow: hidden; }
-  .hero .wrap { display: grid; justify-items: center; text-align: center; padding-top: 24px; padding-bottom: 48px; }
-  .brand, .hero-text { position: relative; z-index: 1; } /* 발 그림의 투명한 가장자리가 글자를 덮지 않게 */
-  .brand, .channel b { font-family: "Gowun Batang", "Apple SD Gothic Neo", "Malgun Gothic", serif; font-weight: 700; }
-  .brand { font-size: 1.75rem; line-height: 1.4; }
-  .channel b { font-size: 1.3125rem; white-space: nowrap; }
-  .paw { width: min(300px, 74vw); height: auto; margin: -22px 0 -34px; display: block;
-    -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent); mask-image: radial-gradient(closest-side, #000 86%, transparent); }
-  h1 { font-size: clamp(2.375rem, 1.7rem + 3.2vw, 3.75rem); line-height: 1.2; }
-  .lead { margin: 16px 0 28px; max-width: 24em; }
   .kakao {
-    display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; max-width: 420px; min-height: 76px;
-    padding: 14px 20px; border-radius: 22px; background: var(--kakao); color: var(--kakao-text);
-    font-size: 1.625rem; line-height: 1.25; text-decoration: none; box-shadow: 0 5px 0 #d2b900;
+    display: grid; place-items: center; width: calc(100% - 40px); max-width: 420px; min-height: 78px; margin: 0 auto; padding: 8px 16px;
+    border: 5px solid var(--line); border-radius: 26px; background: var(--yellow); color: #191919;
+    font-size: clamp(1.375rem, 6.9vw, 1.6875rem); line-height: 1.2; text-align: center; text-decoration: none;
   }
-  .kakao:active { transform: translateY(4px); box-shadow: 0 1px 0 #d2b900; }
-  .kakao svg { flex: none; width: 34px; height: 34px; }
-  .channel { margin-top: 20px; font-size: 1.125rem; }
+  .kakao:active { background: #f0d700; }
 
-  .how { display: grid; gap: 44px; }
-  .steps { display: grid; gap: 30px; }
-  .steps li { display: grid; grid-template-columns: 52px 1fr; column-gap: 16px; }
-  .num { width: 52px; height: 52px; border-radius: 50%; background: var(--sky); display: grid; place-items: center; font: 400 1.625rem/1 Jua, sans-serif; }
-  .steps h3 { font-size: 1.625rem; line-height: 1.3; padding-top: 8px; margin-bottom: 6px; }
+  /* 첫 화면. 발을 누르거나 아래로 내리면 .talk 가 붙어 발이 대화 속 프로필 사진으로 들어가고 대화가 시작된다 */
+  .stage { height: 190vh; }
+  .view { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 540px; overflow: hidden; background: var(--sky); }
+  .scene { position: absolute; left: 0; right: 0; top: 0; bottom: var(--foot); }
 
-  .chat { background: var(--sky); border-radius: 28px; padding: 24px 18px 28px; align-self: start; }
-  .chat-title { text-align: center; font-size: 1.0625rem; font-weight: 700; margin-bottom: 18px; }
-  .chat ol { display: grid; gap: 14px; }
-  .chat li { max-width: 88%; padding: 12px 16px; border-radius: 20px; font-size: 1.1875rem; line-height: 1.5; }
-  .me { justify-self: end; background: var(--kakao); color: var(--kakao-text); border-top-right-radius: 5px; }
-  .you { justify-self: start; background: var(--white); border-top-left-radius: 5px; }
-  .chat li.photo { padding: 0; overflow: hidden; width: 176px; border-radius: 20px; }
-  .photo svg { display: block; width: 100%; height: auto; }
-  .fake-btn { display: block; margin-top: 10px; padding: 10px; border-radius: 12px; background: #eaf2f9; text-align: center; font-weight: 700; }
+  .sign { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: clamp(20px, 5svh, 48px); transition: transform var(--move), opacity .45s; }
+  .sign h1 { width: min(84vw, 46svh, 350px); font-size: 1.5rem; line-height: 1.2; }
+  .sign h1 svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .sign h1 span { display: block; margin-top: 10px; font-weight: 800; letter-spacing: -.02em; }
+  .sign h2 { margin-top: clamp(10px, 3svh, 28px); font-size: clamp(1.75rem, min(9.2vw, 5svh), 2.5rem); line-height: 1.3; }
+  .slot { flex: 1; width: 100%; margin-top: clamp(8px, 2svh, 24px); }
 
-  .worry { background: var(--pink); }
-  .worry dl { display: grid; gap: 28px 48px; }
-  .worry dt { font: 400 1.625rem/1.35 Jua, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; margin-bottom: 6px; }
-  .worry dd { margin: 0; }
+  .talkroom { background: var(--yellow); color: var(--black); transform: translateY(102%); transition: transform var(--move); }
+  .talkroom .top { max-width: 600px; margin: 0 auto; padding: clamp(18px, 4svh, 40px) 22px 0; }
+  .talkroom .name { font-weight: 800; font-size: 1.5rem; line-height: 1.3; letter-spacing: -.02em; }
+  .talkroom h2 { margin-top: clamp(4px, 1.4svh, 14px); font-size: clamp(1.9rem, min(12.2vw, 6.4svh), 3.25rem); line-height: 1.22; letter-spacing: -.05em; }
+  .card { position: absolute; left: 0; right: 0; bottom: 0; top: clamp(170px, 34svh, 300px); background: var(--white); border-radius: 36px 36px 0 0; }
+  .chat { max-width: 600px; margin: 0 auto; padding: clamp(18px, 3.6svh, 36px) 20px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .chat li { width: max-content; max-width: min(100%, 330px); padding: 12px 18px; border-radius: 22px; font-size: 1.3125rem; line-height: 1.45; opacity: 0; transform: translateY(14px) scale(.96); }
+  .chat .me { justify-self: end; background: var(--yellow); border-top-right-radius: 5px; }
+  .chat .you { margin-left: 74px; max-width: min(calc(100% - 74px), 330px); background: var(--bubble); border-top-left-radius: 5px; }
+  .chat .first { position: relative; }
+  .face { position: absolute; left: -74px; top: 0; width: 60px; height: 60px; border-radius: 21px; background: var(--sky); }
 
-  .again { background: var(--sky); }
-  .again .wrap { display: grid; justify-items: center; text-align: center; }
-  .again h2 { margin-bottom: 24px; }
+  .paw { position: absolute; left: 0; top: 0; z-index: 2; padding: 0; border: 0; background: none; cursor: pointer; transform-origin: 0 0; transition: transform var(--move); -webkit-tap-highlight-color: transparent; }
+  .paw img { display: block; width: 100%; height: auto; animation: wave 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
+  .paw span { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); white-space: nowrap; font: 800 1.25rem/1.25 Hahmlet, "Apple SD Gothic Neo", "Malgun Gothic", serif; color: #6d2430; text-align: center; transition: opacity .2s; }
+  @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-4deg); } 80% { transform: rotate(4deg); } 90% { transform: rotate(-2deg); } }
 
-  footer { font-size: 1.0625rem; color: var(--soft); }
-  footer .wrap { display: grid; gap: 32px 48px; }
-  footer h2 { font-size: 1.375rem; margin-bottom: 8px; color: var(--ink); }
+  .base { position: absolute; left: 0; right: 0; bottom: 0; height: var(--foot); z-index: 3; background: var(--white); text-align: center; }
+  .base::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 7px; background: var(--line); transition: opacity .5s; }
+  .base .kakao { position: relative; margin-top: -22px; }
+  .base p { margin-top: 14px; font-size: 1.125rem; line-height: 1.4; }
+
+  .talk .sign { transform: translateY(-24%); opacity: 0; }
+  .talk .talkroom { transform: none; }
+  .talk .paw { pointer-events: none; }
+  .talk .paw img { animation: none; }
+  .talk .paw span { opacity: 0; }
+  .talk .base::before { opacity: 0; }
+  .talk .chat li { opacity: 1; transform: none; transition: opacity .35s, transform .35s cubic-bezier(.3, 1.5, .6, 1); }
+  .talk .chat li:nth-child(1) { transition-delay: .5s; }
+  .talk .chat li:nth-child(2) { transition-delay: .85s; }
+  .talk .chat li:nth-child(3) { transition-delay: 2s; }
+  .talk .chat li:nth-child(4) { transition-delay: 3.4s; }
+  @media (max-height: 759px) { .chat .more { display: none; } }
+  @media (max-height: 619px) { .chat li:nth-child(3) { display: none; } }
+
+  .band { padding: clamp(56px, 8vw, 88px) 0; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  .band h2 { font-size: clamp(2rem, 1.6rem + 1.8vw, 2.75rem); line-height: 1.3; margin-bottom: 32px; }
+  .steps, .worry dl { display: grid; gap: 32px 56px; }
+  .steps li { display: grid; grid-template-columns: 54px 1fr; column-gap: 16px; }
+  .num { width: 54px; height: 54px; border: 4px solid var(--line); border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font-weight: 800; font-size: 1.5rem; line-height: 1; }
+  .steps h3, .worry dt { font-size: 1.5rem; line-height: 1.4; margin-bottom: 4px; }
+  .steps h3 { padding-top: 9px; }
+  .worry { background: var(--sky); }
+  .again { background: var(--yellow); color: var(--black); text-align: center; }
+  .again .kakao { background: var(--white); }
+
+  footer { font-size: 1.0625rem; color: #40566f; }
+  footer .wrap { display: grid; gap: 32px 56px; }
+  footer h2.small { font-size: 1.3125rem; margin-bottom: 8px; color: var(--ink); }
   footer dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
-  footer dt { font-weight: 700; }
-  footer dd { margin: 0; overflow-wrap: anywhere; }
+  footer dt { letter-spacing: 0; }
+  footer dd { overflow-wrap: anywhere; }
+  .disclosure { grid-column: 1 / -1; font-weight: 800; }
 
   @media (min-width: 820px) {
-    .band { padding: 80px 0; }
-    .hero .wrap { grid-template-columns: 1.15fr 1fr; justify-items: start; text-align: left; align-items: center; column-gap: 32px; padding-top: 32px; padding-bottom: 56px; }
-    .brand { grid-column: 1 / -1; }
-    .paw { grid-column: 2; grid-row: 2; width: 100%; max-width: 480px; margin: 0; justify-self: end; }
-    .hero-text { grid-column: 1; grid-row: 2; }
-    .how { grid-template-columns: 1.1fr 1fr; gap: 64px; }
-    .worry dl, footer .wrap { grid-template-columns: 1fr 1fr; }
+    .steps, .worry dl, footer .wrap { grid-template-columns: 1fr 1fr; }
   }
-  @media (max-width: 350px) {
-    .kakao { font-size: 1.375rem; }
-    .kakao svg { display: none; }
+  /* 가로로 넓은 화면: 글은 왼쪽, 발과 대화는 오른쪽 */
+  @media (min-width: 820px) and (min-aspect-ratio: 1/1) {
+    .sign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto auto 1fr; justify-items: center; max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+    .sign h1 { grid-area: 2 / 1; width: min(100%, 52svh, 460px); font-size: 1.75rem; }
+    .sign h2 { grid-area: 3 / 1; font-size: clamp(2rem, 3.6vw, 3rem); }
+    .slot { grid-area: 1 / 2 / 5 / 3; height: 100%; margin: 0; }
+    .talkroom .top { position: absolute; top: 0; bottom: 0; left: max(32px, calc(50% - 568px)); width: calc(50% - 32px); max-width: 540px; padding: 0; display: flex; flex-direction: column; justify-content: center; }
+    .talkroom h2 { font-size: clamp(2.5rem, 5vw, 4.25rem); }
+    .card { top: 48px; left: 50%; right: max(32px, calc(50% - 568px)); border-radius: 40px 40px 0 0; }
+    .chat { padding: 40px 36px 0; gap: 20px; }
+    .chat li { font-size: 1.5rem; padding: 16px 24px; }
+    .chat li, .chat .you { max-width: 380px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, .talk .chat li { transition-duration: .01s !important; transition-delay: 0s !important; animation: none !important; }
   }
 </style>
 </head>
 <body>
-<div class="disclosure-top"><p class="wrap">이 게시물은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p></div>
-
-<header class="hero">
-  <div class="wrap">
-    <p class="brand">효자손 by 미엘룬</p>
-    <img class="paw" src="hyojason-icon.png" width="640" height="640" alt="">
-    <div class="hero-text">
-      <h1>사고 싶은 물건,<br>카톡으로 보내&nbsp;주세요</h1>
-      <p class="lead">사진 한 장이나 말 한마디면 효자손이 살 수 있는 곳을 찾아 드려요. 결제는 하지 않아요.</p>
-      <a class="kakao" href="http://pf.kakao.com/_mIhNX"><svg viewBox="0 0 34 34" aria-hidden="true"><path fill="currentColor" d="M17 4C8.7 4 2 9.2 2 15.7c0 4.200 2.800 7.900 7 9.900l-1.400 5.200c-.1.500.4.900.8.600l6.200-4.100c.8.100 1.600.1 2.400.1 8.300 0 15-5.200 15-11.700S25.300 4 17 4z"/></svg>카카오톡에서 시작하기</a>
-      <p class="channel">카카오톡 채널 이름: <b>효자손 by 미엘룬</b></p>
+<header class="stage" id="stage">
+  <div class="view" id="view">
+    <div class="scene sign">
+      <h1><svg viewBox="-14 -2 540 214" role="img" aria-label="효자손"><path d="M93.2 129.6Q73.0 129.6 58.7 125.7Q44.4 121.8 36.8 114.6Q29.2 107.4 29.2 97.2Q29.2 87.0 36.8 79.8Q44.4 72.6 58.7 68.7Q73.0 64.8 93.2 64.8Q113.4 64.8 127.7 68.7Q142.0 72.6 149.6 79.8Q157.2 87.0 157.2 97.2Q157.2 107.4 149.6 114.6Q142.0 121.8 127.7 125.7Q113.4 129.6 93.2 129.6ZM93.2 111.0Q101.0 111.0 107.0 109.4Q113.0 107.8 116.4 104.7Q119.8 101.6 119.8 97.2Q119.8 92.8 116.4 89.8Q113.0 86.8 107.0 85.2Q101.0 83.6 93.2 83.6Q85.6 83.6 79.5 85.2Q73.4 86.8 69.9 89.8Q66.4 92.8 66.4 97.2Q66.4 101.6 69.9 104.7Q73.4 107.8 79.5 109.4Q85.6 111.0 93.2 111.0ZM75.4 17.0Q75.0 14.4 77.8 14.2L108.4 12.2Q111.4 12.0 110.8 14.8L107.4 44.8H78.0ZM27.8 57.8Q25.2 58.0 24.2 55.4L17.6 37.0Q16.6 34.4 19.4 34.6Q31.8 35.4 45.6 35.8Q59.4 36.2 73.7 36.4Q88.0 36.6 101.7 36.5Q115.4 36.4 127.7 35.9Q140.0 35.4 149.8 34.6L135.8 37.4L151.4 29.2Q153.8 27.6 155.4 30.0Q157.8 33.4 160.7 39.1Q163.6 44.8 166.0 50.2Q168.0 54.6 166.7 55.6Q165.4 56.6 156.6 56.4Q142.2 56.0 127.8 55.8Q113.4 55.6 99.5 55.6Q85.6 55.6 72.7 55.8Q59.8 56.0 48.5 56.5Q37.2 57.0 27.8 57.8ZM10.2 173.0Q7.4 173.0 6.8 170.6L2.8 148.8Q2.2 146.4 5.0 146.4Q17.6 147.8 31.5 148.7Q45.4 149.6 59.9 150.0Q74.4 150.4 88.7 150.5Q103.0 150.6 116.5 150.3Q130.0 150.0 142.1 149.4Q154.2 148.8 163.8 148.2L153.8 152.6L166.6 142.0Q168.0 141.0 168.8 141.1Q169.6 141.2 170.8 142.6Q174.4 146.6 177.8 152.8Q181.2 159.0 183.2 166.0Q183.8 169.2 183.5 170.7Q183.2 172.2 180.6 172.5Q178.0 172.8 172.2 172.4Q157.4 171.6 140.3 171.1Q123.2 170.6 105.3 170.4Q87.4 170.2 70.1 170.4Q52.8 170.6 37.5 171.2Q22.2 171.8 10.2 173.0ZM47.6 161.0 46.8 127.8 46.4 118.0Q46.2 115.2 49.0 115.2H80.4Q83.2 115.2 82.4 118.0Q82.2 119.2 81.9 120.4Q81.6 121.6 81.2 122.4L79.8 161.0ZM104.0 161.0 103.2 127.8 102.6 118.0Q102.6 115.2 105.4 115.2H136.8Q138.4 115.2 138.8 115.8Q139.2 116.4 138.8 118.0Q138.6 119.2 138.3 120.4Q138.0 121.6 137.6 122.4L136.2 161.0ZM194.2 154.0Q192.0 155.6 190.0 153.4L177.0 140.8Q176.0 139.6 176.0 138.9Q176.0 138.2 177.4 137.2Q186.2 130.4 193.8 120.5Q201.4 110.6 207.3 98.7Q213.2 86.8 216.5 73.6Q219.8 60.4 219.8 47.0L259.0 46.0Q258.8 56.8 255.2 69.0Q251.6 81.2 245.4 93.6Q239.2 106.0 231.0 117.5Q222.8 129.0 213.4 138.4Q204.0 147.8 194.2 154.0ZM259.8 150.8Q258.2 150.8 257.5 150.1Q256.8 149.4 256.6 147.8Q255.2 142.8 253.2 137.0Q251.2 131.2 248.7 124.9Q246.2 118.6 243.2 112.3Q240.2 106.0 237.0 99.8L245.4 87.2Q251.6 91.0 257.7 95.8Q263.8 100.6 269.0 105.9Q274.2 111.2 278.3 116.5Q282.4 121.8 284.8 126.6Q287.2 131.4 287.2 135.2Q287.4 140.6 283.8 144.5Q280.2 148.4 273.9 150.1Q267.6 151.8 259.8 150.8ZM194.6 52.2Q191.8 52.4 191.2 49.6L187.0 32.6Q186.8 31.0 187.2 30.4Q187.6 29.8 189.2 30.0Q197.0 30.4 206.6 30.7Q216.2 31.0 226.7 31.1Q237.2 31.2 247.4 31.0Q257.6 30.8 266.8 30.5Q276.0 30.2 282.8 29.6L267.4 32.4L282.2 26.2Q283.8 25.4 284.5 25.7Q285.2 26.0 285.8 27.6Q287.2 31.6 288.5 35.9Q289.8 40.2 291.0 44.8Q291.6 48.0 291.3 49.5Q291.0 51.0 288.4 51.3Q285.8 51.6 280.0 51.2Q268.8 50.6 257.4 50.4Q246.0 50.2 235.0 50.3Q224.0 50.4 213.8 50.9Q203.6 51.4 194.6 52.2ZM301.8 190.6Q299.0 190.6 299.0 187.8V29.6L297.6 13.0Q297.4 10.2 300.0 10.2H338.8Q341.6 10.2 340.4 12.8Q339.2 15.0 337.9 17.1Q336.6 19.2 335.2 20.8V182.4Q335.2 186.4 331.7 188.1Q328.2 189.8 321.6 190.0L301.8 190.6ZM319.6 112.0V92.8H332.6L351.8 82.2Q354.2 80.6 355.2 83.4Q357.2 89.2 358.6 97.3Q360.0 105.4 360.4 111.6Q360.6 114.4 357.8 114.2ZM369.2 71.4Q368.0 70.2 368.2 69.6Q368.4 69.0 370.0 68.6Q380.2 65.4 389.5 59.9Q398.8 54.4 405.8 47.7Q412.8 41.0 416.7 34.2Q420.6 27.4 420.6 21.6L419.8 17.4Q419.6 15.8 420.0 15.2Q420.4 14.6 422.0 14.6L465.0 15.6Q467.8 15.6 466.2 18.0L462.6 23.6Q462.0 31.6 455.8 41.0Q449.6 50.4 439.1 59.4Q428.6 68.4 415.3 75.7Q402.0 83.0 387.4 86.8Q384.6 87.6 382.6 85.6ZM492.2 85.2Q489.4 85.4 487.6 83.2Q483.0 78.0 477.2 73.2Q471.4 68.4 465.2 64.0Q459.0 59.6 452.6 56.2Q446.2 52.8 440.4 50.8L449.0 37.2Q460.0 38.2 469.7 40.5Q479.4 42.8 487.5 46.1Q495.6 49.4 501.5 53.2Q507.4 57.0 510.6 60.9Q513.8 64.8 513.8 68.6Q513.8 72.8 510.8 76.5Q507.8 80.2 503.0 82.5Q498.2 84.8 492.2 85.2ZM362.2 123.6Q359.4 123.8 358.8 121.2L355.0 99.8Q354.6 98.2 355.0 97.7Q355.4 97.2 357.0 97.4Q369.6 98.8 383.5 99.6Q397.4 100.4 411.8 100.9Q426.2 101.4 440.6 101.4Q455.0 101.4 468.5 101.2Q482.0 101.0 494.2 100.5Q506.4 100.0 516.2 99.0L506.0 103.4L518.8 93.2Q520.2 92.2 521.0 92.3Q521.8 92.4 523.0 93.6Q526.6 97.6 530.0 103.6Q533.4 109.6 535.4 116.6Q536.0 119.8 535.6 121.3Q535.2 122.8 532.7 123.0Q530.2 123.2 524.4 123.0Q509.4 122.2 492.2 121.6Q475.0 121.0 457.2 120.9Q439.4 120.8 422.1 121.0Q404.8 121.2 389.5 121.8Q374.2 122.4 362.2 123.6ZM426.6 112.0 425.6 90.6 425.0 81.0Q424.8 78.2 427.6 78.2H460.0Q462.8 78.2 462.2 81.0Q462.0 82.2 461.7 83.4Q461.4 84.6 461.0 85.6L459.6 112.0ZM389.4 190.8Q386.6 191.0 386.6 188.2V151.6L384.4 135.6Q383.8 132.8 386.8 132.8H425.0Q428.0 132.8 426.6 135.4Q426.0 137.0 424.9 138.7Q423.8 140.4 422.6 142.0V182.0Q422.6 186.0 419.2 187.7Q415.8 189.4 409.2 189.8L389.4 190.8ZM416.6 165.6Q422.8 165.8 429.5 166.0Q436.2 166.2 443.7 166.2Q451.2 166.2 459.1 165.9Q467.0 165.6 475.0 165.1Q483.0 164.6 491.0 163.8L479.4 167.2L492.8 158.8Q495.2 157.2 497.0 159.0Q501.8 163.4 506.6 168.5Q511.4 173.6 514.6 178.8Q516.8 183.0 515.6 184.2Q514.4 185.4 505.6 186.2Q496.0 186.8 485.7 187.1Q475.4 187.4 465.2 187.3Q455.0 187.2 445.7 187.0Q436.4 186.8 429.1 186.3Q421.8 185.8 417.2 185.2Z" fill="#fff" stroke="#8f8b90" stroke-width="26" stroke-linejoin="round" paint-order="stroke"/><path d="M93.2 129.6Q73.0 129.6 58.7 125.7Q44.4 121.8 36.8 114.6Q29.2 107.4 29.2 97.2Q29.2 87.0 36.8 79.8Q44.4 72.6 58.7 68.7Q73.0 64.8 93.2 64.8Q113.4 64.8 127.7 68.7Q142.0 72.6 149.6 79.8Q157.2 87.0 157.2 97.2Q157.2 107.4 149.6 114.6Q142.0 121.8 127.7 125.7Q113.4 129.6 93.2 129.6ZM93.2 111.0Q101.0 111.0 107.0 109.4Q113.0 107.8 116.4 104.7Q119.8 101.6 119.8 97.2Q119.8 92.8 116.4 89.8Q113.0 86.8 107.0 85.2Q101.0 83.6 93.2 83.6Q85.6 83.6 79.5 85.2Q73.4 86.8 69.9 89.8Q66.4 92.8 66.4 97.2Q66.4 101.6 69.9 104.7Q73.4 107.8 79.5 109.4Q85.6 111.0 93.2 111.0ZM75.4 17.0Q75.0 14.4 77.8 14.2L108.4 12.2Q111.4 12.0 110.8 14.8L107.4 44.8H78.0ZM27.8 57.8Q25.2 58.0 24.2 55.4L17.6 37.0Q16.6 34.4 19.4 34.6Q31.8 35.4 45.6 35.8Q59.4 36.2 73.7 36.4Q88.0 36.6 101.7 36.5Q115.4 36.4 127.7 35.9Q140.0 35.4 149.8 34.6L135.8 37.4L151.4 29.2Q153.8 27.6 155.4 30.0Q157.8 33.4 160.7 39.1Q163.6 44.8 166.0 50.2Q168.0 54.6 166.7 55.6Q165.4 56.6 156.6 56.4Q142.2 56.0 127.8 55.8Q113.4 55.6 99.5 55.6Q85.6 55.6 72.7 55.8Q59.8 56.0 48.5 56.5Q37.2 57.0 27.8 57.8ZM10.2 173.0Q7.4 173.0 6.8 170.6L2.8 148.8Q2.2 146.4 5.0 146.4Q17.6 147.8 31.5 148.7Q45.4 149.6 59.9 150.0Q74.4 150.4 88.7 150.5Q103.0 150.6 116.5 150.3Q130.0 150.0 142.1 149.4Q154.2 148.8 163.8 148.2L153.8 152.6L166.6 142.0Q168.0 141.0 168.8 141.1Q169.6 141.2 170.8 142.6Q174.4 146.6 177.8 152.8Q181.2 159.0 183.2 166.0Q183.8 169.2 183.5 170.7Q183.2 172.2 180.6 172.5Q178.0 172.8 172.2 172.4Q157.4 171.6 140.3 171.1Q123.2 170.6 105.3 170.4Q87.4 170.2 70.1 170.4Q52.8 170.6 37.5 171.2Q22.2 171.8 10.2 173.0ZM47.6 161.0 46.8 127.8 46.4 118.0Q46.2 115.2 49.0 115.2H80.4Q83.2 115.2 82.4 118.0Q82.2 119.2 81.9 120.4Q81.6 121.6 81.2 122.4L79.8 161.0ZM104.0 161.0 103.2 127.8 102.6 118.0Q102.6 115.2 105.4 115.2H136.8Q138.4 115.2 138.8 115.8Q139.2 116.4 138.8 118.0Q138.6 119.2 138.3 120.4Q138.0 121.6 137.6 122.4L136.2 161.0ZM194.2 154.0Q192.0 155.6 190.0 153.4L177.0 140.8Q176.0 139.6 176.0 138.9Q176.0 138.2 177.4 137.2Q186.2 130.4 193.8 120.5Q201.4 110.6 207.3 98.7Q213.2 86.8 216.5 73.6Q219.8 60.4 219.8 47.0L259.0 46.0Q258.8 56.8 255.2 69.0Q251.6 81.2 245.4 93.6Q239.2 106.0 231.0 117.5Q222.8 129.0 213.4 138.4Q204.0 147.8 194.2 154.0ZM259.8 150.8Q258.2 150.8 257.5 150.1Q256.8 149.4 256.6 147.8Q255.2 142.8 253.2 137.0Q251.2 131.2 248.7 124.9Q246.2 118.6 243.2 112.3Q240.2 106.0 237.0 99.8L245.4 87.2Q251.6 91.0 257.7 95.8Q263.8 100.6 269.0 105.9Q274.2 111.2 278.3 116.5Q282.4 121.8 284.8 126.6Q287.2 131.4 287.2 135.2Q287.4 140.6 283.8 144.5Q280.2 148.4 273.9 150.1Q267.6 151.8 259.8 150.8ZM194.6 52.2Q191.8 52.4 191.2 49.6L187.0 32.6Q186.8 31.0 187.2 30.4Q187.6 29.8 189.2 30.0Q197.0 30.4 206.6 30.7Q216.2 31.0 226.7 31.1Q237.2 31.2 247.4 31.0Q257.6 30.8 266.8 30.5Q276.0 30.2 282.8 29.6L267.4 32.4L282.2 26.2Q283.8 25.4 284.5 25.7Q285.2 26.0 285.8 27.6Q287.2 31.6 288.5 35.9Q289.8 40.2 291.0 44.8Q291.6 48.0 291.3 49.5Q291.0 51.0 288.4 51.3Q285.8 51.6 280.0 51.2Q268.8 50.6 257.4 50.4Q246.0 50.2 235.0 50.3Q224.0 50.4 213.8 50.9Q203.6 51.4 194.6 52.2ZM301.8 190.6Q299.0 190.6 299.0 187.8V29.6L297.6 13.0Q297.4 10.2 300.0 10.2H338.8Q341.6 10.2 340.4 12.8Q339.2 15.0 337.9 17.1Q336.6 19.2 335.2 20.8V182.4Q335.2 186.4 331.7 188.1Q328.2 189.8 321.6 190.0L301.8 190.6ZM319.6 112.0V92.8H332.6L351.8 82.2Q354.2 80.6 355.2 83.4Q357.2 89.2 358.6 97.3Q360.0 105.4 360.4 111.6Q360.6 114.4 357.8 114.2ZM369.2 71.4Q368.0 70.2 368.2 69.6Q368.4 69.0 370.0 68.6Q380.2 65.4 389.5 59.9Q398.8 54.4 405.8 47.7Q412.8 41.0 416.7 34.2Q420.6 27.4 420.6 21.6L419.8 17.4Q419.6 15.8 420.0 15.2Q420.4 14.6 422.0 14.6L465.0 15.6Q467.8 15.6 466.2 18.0L462.6 23.6Q462.0 31.6 455.8 41.0Q449.6 50.4 439.1 59.4Q428.6 68.4 415.3 75.7Q402.0 83.0 387.4 86.8Q384.6 87.6 382.6 85.6ZM492.2 85.2Q489.4 85.4 487.6 83.2Q483.0 78.0 477.2 73.2Q471.4 68.4 465.2 64.0Q459.0 59.6 452.6 56.2Q446.2 52.8 440.4 50.8L449.0 37.2Q460.0 38.2 469.7 40.5Q479.4 42.8 487.5 46.1Q495.6 49.4 501.5 53.2Q507.4 57.0 510.6 60.9Q513.8 64.8 513.8 68.6Q513.8 72.8 510.8 76.5Q507.8 80.2 503.0 82.5Q498.2 84.8 492.2 85.2ZM362.2 123.6Q359.4 123.8 358.8 121.2L355.0 99.8Q354.6 98.2 355.0 97.7Q355.4 97.2 357.0 97.4Q369.6 98.8 383.5 99.6Q397.4 100.4 411.8 100.9Q426.2 101.4 440.6 101.4Q455.0 101.4 468.5 101.2Q482.0 101.0 494.2 100.5Q506.4 100.0 516.2 99.0L506.0 103.4L518.8 93.2Q520.2 92.2 521.0 92.3Q521.8 92.4 523.0 93.6Q526.6 97.6 530.0 103.6Q533.4 109.6 535.4 116.6Q536.0 119.8 535.6 121.3Q535.2 122.8 532.7 123.0Q530.2 123.2 524.4 123.0Q509.4 122.2 492.2 121.6Q475.0 121.0 457.2 120.9Q439.4 120.8 422.1 121.0Q404.8 121.2 389.5 121.8Q374.2 122.4 362.2 123.6ZM426.6 112.0 425.6 90.6 425.0 81.0Q424.8 78.2 427.6 78.2H460.0Q462.8 78.2 462.2 81.0Q462.0 82.2 461.7 83.4Q461.4 84.6 461.0 85.6L459.6 112.0ZM389.4 190.8Q386.6 191.0 386.6 188.2V151.6L384.4 135.6Q383.8 132.8 386.8 132.8H425.0Q428.0 132.8 426.6 135.4Q426.0 137.0 424.9 138.7Q423.8 140.4 422.6 142.0V182.0Q422.6 186.0 419.2 187.7Q415.8 189.4 409.2 189.8L389.4 190.8ZM416.6 165.6Q422.8 165.8 429.5 166.0Q436.2 166.2 443.7 166.2Q451.2 166.2 459.1 165.9Q467.0 165.6 475.0 165.1Q483.0 164.6 491.0 163.8L479.4 167.2L492.8 158.8Q495.2 157.2 497.0 159.0Q501.8 163.4 506.6 168.5Q511.4 173.6 514.6 178.8Q516.8 183.0 515.6 184.2Q514.4 185.4 505.6 186.2Q496.0 186.8 485.7 187.1Q475.4 187.4 465.2 187.3Q455.0 187.2 445.7 187.0Q436.4 186.8 429.1 186.3Q421.8 185.8 417.2 185.2Z" fill="#fff"/></svg><span>by 미엘룬</span></h1>
+      <h2>필요한 물건,<br>카톡으로 말씀하세요</h2>
+      <div class="slot" id="slot"></div>
+    </div>
+    <div class="scene talkroom">
+      <div class="top">
+        <p class="name">효자손 by 미엘룬</p>
+        <h2>살 물건이 있으면<br>카톡 하세요</h2>
+      </div>
+      <div class="card">
+        <ol class="chat" aria-label="대화 예시">
+          <li class="me">건전지 찾아줘</li>
+          <li class="you first"><i class="face" id="face"></i>가게 몇 군데 돌아보고 올게요. 1분쯤 걸려요.</li>
+          <li class="you">다른 일 보고 계세요.</li>
+          <li class="you more">찾았어요! 버튼을 눌러서 보세요.</li>
+        </ol>
+      </div>
+    </div>
+    <button class="paw" id="paw" type="button" aria-label="대화 예시 보기"><img src="paw.png" width="359" height="334" alt=""><span>눌러<br>보세요</span></button>
+    <div class="base">
+      <a class="kakao" href="http://pf.kakao.com/_mIhNX">카카오톡에서 시작하기</a>
+      <p>결제는 하지 않아요. 찾아만 드려요.</p>
     </div>
   </div>
 </header>
@@ -121,23 +159,12 @@
   <section class="band" aria-labelledby="how">
     <div class="wrap">
       <h2 id="how">이렇게 쓰시면 돼요</h2>
-      <div class="how">
-        <ol class="steps">
-          <li><span class="num" aria-hidden="true">1</span><div><h3>노란 버튼을 눌러요</h3><p>카카오톡에 효자손이 나와요. 채널을 추가하고 대화를 시작하세요.</p></div></li>
-          <li><span class="num" aria-hidden="true">2</span><div><h3>사진을 찍어 보내요</h3><p>다 쓴 물건을 상표나 이름이 보이게 찍어 주세요. 사진이 없으면 “겨울 실내 슬리퍼 235”처럼 말로 하셔도 돼요.</p></div></li>
-          <li><span class="num" aria-hidden="true">3</span><div><h3>1분쯤 기다려요</h3><p>효자손이 가게를 돌아보고 살 수 있는 곳을 보내 드려요. 그동안 다른 일 보고 계세요.</p></div></li>
-          <li><span class="num" aria-hidden="true">4</span><div><h3>마음에 들면 직접 사세요</h3><p>보내 드린 버튼을 누르면 가게가 열려요. 살지 말지는 보고 정하시면 돼요.</p></div></li>
-        </ol>
-        <div class="chat">
-          <p class="chat-title">대화는 이런 식이에요 (예시)</p>
-          <ol>
-            <li class="me photo"><svg viewBox="0 0 176 150" role="img" aria-label="다 쓴 핸드크림을 찍은 사진"><path fill="#e9d3b4" d="M0 0h176v150H0z"/><path fill="#d8bd97" d="M0 104h176v46H0z"/><g transform="rotate(-14 88 78)"><path fill="#b99a70" opacity=".55" d="M34 104h112l6 9H40z"/><path fill="#fff6d8" d="M30 52l84 8v36l-84 8z"/><path fill="#efdca4" d="M30 88l84-3v11l-84 8z"/><path fill="#f3e3b2" d="M22 50h9v56h-9z"/><path fill="#4d8a57" d="M114 62h26a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4h-26z"/><path fill="#3c7046" d="M114 84h30v6a4 4 0 0 1-4 4h-26z"/><circle cx="54" cy="77" r="10" fill="#f0c33c"/><path fill="#4d8a57" d="M60 68c6-6 12-5 14-4-1 5-7 8-14 4z"/><path stroke="#8a7a4c" stroke-width="3" stroke-linecap="round" d="M74 74h28M74 82h20"/></g></svg></li>
-            <li class="me">이거 똑같은 거 또 사고 싶어</li>
-            <li class="you">가게 몇 군데 돌아보고 올게요. 1분쯤 걸려요. 여쭤볼 게 있으면 먼저 물어볼게요.</li>
-            <li class="you">찾으시는 핸드크림이에요. 버튼을 누르면 쿠팡에서 보실 수 있어요.<span class="fake-btn">쿠팡에서 보기</span></li>
-          </ol>
-        </div>
-      </div>
+      <ol class="steps">
+        <li><span class="num" aria-hidden="true">1</span><div><h3>노란 버튼을 눌러요</h3><p>카카오톡에 효자손이 나와요. 채널을 추가하고 대화를 시작하세요.</p></div></li>
+        <li><span class="num" aria-hidden="true">2</span><div><h3>사진을 찍어 보내요</h3><p>다 쓴 물건을 상표나 이름이 보이게 찍어 주세요. 사진이 없으면 “겨울 실내 슬리퍼 235”처럼 말로 하셔도 돼요.</p></div></li>
+        <li><span class="num" aria-hidden="true">3</span><div><h3>1분쯤 기다려요</h3><p>효자손이 가게를 돌아보고 살 수 있는 곳을 보내 드려요. 여쭤볼 게 있으면 먼저 물어볼게요.</p></div></li>
+        <li><span class="num" aria-hidden="true">4</span><div><h3>마음에 들면 직접 사세요</h3><p>보내 드린 버튼을 누르면 가게가 열려요. 살지 말지는 보고 정하시면 돼요.</p></div></li>
+      </ol>
     </div>
   </section>
 
@@ -156,21 +183,19 @@
   </section>
 
   <section class="band again" aria-labelledby="again">
-    <div class="wrap">
-      <h2 id="again">찾으시는 물건이 있으세요?</h2>
-      <a class="kakao" href="http://pf.kakao.com/_mIhNX">카카오톡에서 시작하기</a>
-    </div>
+    <h2 id="again">찾으시는 물건이 있으세요?</h2>
+    <a class="kakao" href="http://pf.kakao.com/_mIhNX">카카오톡에서 시작하기</a>
   </section>
 </main>
 
 <footer class="band">
   <div class="wrap">
     <section aria-labelledby="privacy">
-      <h2 id="privacy">개인정보 처리 안내</h2>
+      <h2 class="small" id="privacy">개인정보 처리 안내</h2>
       <p>효자손은 대화 내용과, 사용자가 알려 준 호칭·사이즈·배송 지역, 찾아 드린·고르신 물건, 결제 방식(주로 사는 곳, 본인/가족)을 상품 추천 목적으로만 저장합니다. 결제 정보는 받지 않습니다.</p>
     </section>
     <section aria-labelledby="biz">
-      <h2 id="biz">사업자 정보</h2>
+      <h2 class="small" id="biz">사업자 정보</h2>
       <dl>
         <dt>상호</dt><dd>미엘룬</dd>
         <dt>대표자</dt><dd>이향원</dd>
@@ -178,7 +203,48 @@
         <dt>문의 이메일</dt><dd>ultraviollette90<wbr>@gmail.com</dd>
       </dl>
     </section>
+    <!-- 이 페이지에 쿠팡 링크를 다시 넣으면 이 문구를 맨 위로 올릴 것(2026-11-24 최종승인 반려 사유) -->
+    <p class="disclosure">이 게시물은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
   </div>
 </footer>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), view = $('view'), slot = $('slot'), face = $('face'), paw = $('paw');
+  const RATIO = 334 / 359;
+  let from = '', to = '';
+
+  // 움직이는 중에도 값이 흔들리지 않게 transform 을 뺀 자리로 잰다
+  const place = el => {
+    let x = 0, y = 0;
+    for (let e = el; e && e !== view; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  };
+  const show = () => {
+    const talk = scrollY > innerHeight * .18;
+    view.classList.toggle('talk', talk);
+    paw.style.transform = talk ? to : from;
+  };
+  const measure = () => {
+    const s = place(slot), f = place(face);
+    // 발목은 아래 흰 칸 뒤로 조금 숨는다
+    const w = Math.min(s.w * .96, 560, (s.h + 40) / RATIO);
+    paw.style.width = w + 'px';
+    from = `translate(${s.x + (s.w - w) / 2}px, ${s.y + s.h + 40 - w * RATIO}px)`;
+    const k = 48 / w;
+    to = `translate(${f.x + 6}px, ${f.y + (f.h - 48 * RATIO) / 2}px) scale(${k})`;
+    show();
+  };
+  paw.addEventListener('click', () => scrollTo({
+    top: stage.offsetTop + innerHeight * .45,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+  }));
+  addEventListener('scroll', show, { passive: true });
+  addEventListener('resize', measure);
+  document.fonts?.ready.then(measure);
+  measure();
+}
+</script>
 </body>
 </html>
