@@ -89,3 +89,14 @@ def test_button_unavailable_keeps_products(monkeypatch, mode) -> None:
     _fake(monkeypatch, link="unavailable")
     assert server.PRICE_LINK_UNAVAILABLE in asyncio.run(server.coupang_search_link("쌀 소면", shop_mode=mode, priority="price"))["next_step"]
     assert server.PRICE_LINK_UNAVAILABLE not in asyncio.run(server.coupang_search_link("쌀 소면", shop_mode=mode))["next_step"]
+
+
+def test_priority_is_asked_alone_and_needed_spec_comes_before_search() -> None:
+    """12/22 실사용: 건전지 크기·개수·기준을 한 번에 물었고, 바로가기만 누르시자 크기를 모른 채 찾았다."""
+    cid = server.save_client_profile("kakao", "u")["client_id"]
+    note = server.ask_priority(cid)["note"]
+    assert "이 질문 하나만" in note and "섞지 않는다" in note
+    saved = server.save_client_profile("kakao", "u", priority="price")
+    assert saved["next_step"] == server.PRIORITY_SAVED_NEXT and server.NEED_FIRST in saved["next_step"]
+    assert "next_step" not in server.save_client_profile("kakao", "u", display_name="아버지")
+    assert server.NEED_FIRST in server.ask_priority(cid)["note"]

@@ -467,10 +467,12 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더한다(카드 버튼 순서와 같게)
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
-    - 고르는 기준 질문이 있는 답: "똑같은 게 중요해요", "싼 게 중요해요"만
+    - 고르는 기준 질문만 있는 답: "똑같은 게 중요해요", "싼 게 중요해요"만. 다른 질문이 섞였으면 붙이지 않는다
+      (12/22 실사용: 바로가기만 누르셔서 건전지 크기를 답하지 못하셨다. 글로 모두 답하시게 한다)
     - 그 밖의 답: 붙이지 않는다"""
     if PRIORITY_QUESTION_MARK in text:
-        return [_quick(x) for x in QUICK_PRIORITIES]
+        alone = text.count("?") + text.count("？") == 1
+        return [_quick(x) for x in QUICK_PRIORITIES] if alone else []
     if PAYMENT_QUESTION_MARK in text:
         return [_quick(x) for x in QUICK_SHOP_MODES]
     body, links = split_links(text)

@@ -113,12 +113,19 @@ ASK_PRIORITY_NEXT = ("고르는 기준을 아직 묻지 않았다. 물건을 찾
                      "한 번 부르고 그 응답의 note 를 따른다. 부르지 않는 때: 고르신 물건 확인 질문(confirm_phrase)을 하는 답, "
                      "'똑같은 거', '또 사고 싶어'처럼 같은 물건을 다시 사려는 부탁, '제일 싼 걸로'처럼 부탁에 기준이 이미 있을 때(이번에만 priority='price' 로 찾는다), "
                      "링크 확인, 고른 것 알려 주기, 고르신 물건 목록, 인사.")
-ASK_PRIORITY_NOTE = (f"이번 답에서 '{PRIORITY_QUESTION}'를 글자 그대로 묻는다. 이번 턴에는 검색하지 않는다. "
-                     "찾기 전에 꼭 물을 것이 더 있으면(사진 확인, 사이즈 등) 그 질문들을 먼저 쓰고 이 질문을 맨 끝 줄에 둔다(모두 합쳐 최대 3개). "
-                     "사진으로 부탁하셨으면 무엇으로 보이는지(이름·특징)를 질문 위에 한 줄로 쓴다. "
+# 12/22 15:20 실사용: "건전지 찾아줘"에 크기·개수·기준을 한 번에 물었고, 바로가기만 누르시자 크기를 모른 채 찾아 AA+AAA 섞인
+# 세트가 1번으로 나갔다. 기준 질문은 혼자 묻고, 꼭 필요한 답(NEED_FIRST)은 그다음 턴에 찾기 전에 묻는다.
+NEED_FIRST = ("틀리면 못 쓰는 규격(건전지 크기, 옷·신발 사이즈, 프린터 잉크 기종 등)이 대화·사진·프로필에 없으면 검색하지 않고 그것부터 묻는다. "
+              "함께 물을 것이 있으면 그 메시지에 모은다. 답에 그 규격이 빠졌으면 그것만 한 번 더 묻는다. 모른다거나 아무거나 괜찮다고 하시면 넓게 찾는다. "
+              "개수·예산·색처럼 몰라도 찾을 수 있는 것만 빠졌으면 묻지 않고 바로 찾는다.")
+ASK_PRIORITY_NOTE = (f"이번 답은 '{PRIORITY_QUESTION}' 이 질문 하나만 글자 그대로 묻는다. 이번 턴에는 검색하지 않는다. "
+                     "크기·개수·사이즈·사진 확인 같은 다른 질문은 섞지 않는다(바로가기를 누르시면 다른 질문에는 답하실 수 없다). 그 질문은 이 답을 받은 다음 턴에 한다. "
+                     "사진으로 부탁하셨으면 무엇으로 보이는지(이름·특징)를 질문 위에 한 줄로 쓰되 묻지 않는다. "
                      "답('똑같은 게 중요해요' / '싼 게 중요해요' 또는 같은 뜻의 말)을 받으면 save_client_profile(priority='same' / 'price') 로 저장하고, "
-                     "저장했다는 말만 하지 않고 바로 앞에 부탁하신 물건을 그 기준으로 찾아 드린다. 답이 분명하지 않으면 저장하지 않고 "
+                     "그 응답의 next_step 을 따른다. 답이 분명하지 않으면 저장하지 않고 "
                      "평소대로 찾는다. 다시 묻지 않는다. 앞 부탁이 대화에 없으면 저장하고 '어떤 물건을 찾아 드릴까요?'라고 묻는다.")
+PRIORITY_SAVED_NEXT = ("기준을 저장했다. 저장했다는 말만 하지 않는다. 앞에 부탁하신 물건이 있으면 이어서 한다. " + NEED_FIRST +
+                       " 사진으로 부탁하셨는데 물건 확인이 필요하면(SKILL 1-a·1-c) 그 확인을 지금 한다. 물을 것이 없으면 바로 그 기준으로 찾아 드린다.")
 PRIORITY_NOTE = ("고르는 기준(priority)은 same(똑같은 게 중요) / price(싼 게 중요)이다. '이번엔 싼 걸로', '제일 싼 걸로 찾아줘'처럼 이번 부탁에만 "
                  "하신 말이면 저장하지 않고 이번에만 coupang_search·coupang_search_link 의 priority 에 'price' 를 넣고 "
                  "웹 후보도 싼 순서로 둔다. '똑같은 거', '또 사고 싶어'라고 하신 부탁은 이번에만 priority='same' 이다. '앞으로', '항상', '이제부터' 같은 말이 있거나 "
@@ -232,7 +239,7 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
     shop_mode: 쇼핑 방식 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")의 답. "coupang_only"(쿠팡에서만) |
     "coupang_plus"(다른 데서도) | "no_coupang"("쿠팡 안 써요" 같은 답). 저장한 뒤 다시 검색하지 않고 한 줄로 답한다(ask_payment_note).
     priority: 고르는 기준. "same"(똑같은 게 중요해요) | "price"(싼 게 중요해요). ask_priority 질문의 답이거나 사용자가 바꾸자고 할 때.
-    이 저장 뒤에는 앞에 부탁하신 물건을 바로 찾는다(priority_note).
+    저장한 뒤 next_step 을 따른다(꼭 필요한 규격이 비어 있으면 그것부터 묻고, 아니면 앞에 부탁하신 물건을 바로 찾는다).
     payment_by 는 묻지 않는다. 사용자가 먼저 말할 때만 저장한다. 나중에 "앞으로", "항상" 같은 말과 함께 바꾸시면 그때만 바꾼다.
     saved=false 면 저장되지 않은 것이다. 그때는 "기억해 둘게요"라고 말하지 않는다.
     결제 방식은 물어본 적이 있든 없든(asked_on), 사용자가 말하면 언제든 저장한다.
@@ -248,8 +255,10 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
     except ValueError as e:
         return {"saved": False, "error": str(e)}
     view, _ = profiles.agent_view(profile)
-    return _with_place_rules({"saved": True, "created": created, "client_id": profile["client_id"], "profile": view},
-                             view)
+    out = {"saved": True, "created": created, "client_id": profile["client_id"], "profile": view}
+    if str(priority or "").strip():
+        out["next_step"] = PRIORITY_SAVED_NEXT
+    return _with_place_rules(out, view)
 
 
 _priority_log = logging.getLogger("hyojason.ask_priority")
@@ -265,7 +274,7 @@ if not _priority_log.handlers:
 def ask_priority(client_id: str) -> dict[str, Any]:
     """고르는 기준(똑같은 것 / 싼 것)을 이번 답에서 물어도 되는지 정한다. resolve_client·save_client_profile 의 priority_note 가
     부르라고 할 때만, 물건을 찾기 전에 한 번 부른다. client_id 는 그 도구가 준 값.
-    도구가 평생 한 번만 ask=true 를 준다. true 면 note 대로 question 을 묻고 이번 턴에는 검색하지 않는다. false 면 묻지 않고 바로 찾는다."""
+    도구가 평생 한 번만 ask=true 를 준다. true 면 note 대로 question 을 묻고 이번 턴에는 검색하지 않는다. 다른 질문과 섞지 않는다. false 면 기준을 묻지 않는다."""
     try:
         ask, priority = profiles.ask_priority(client_id)
     except ValueError as e:
@@ -274,7 +283,7 @@ def ask_priority(client_id: str) -> dict[str, Any]:
     _priority_log.info("path=ask_priority outcome=%s", "ask" if ask else "skip")
     if ask:
         return {"ask": True, "question": PRIORITY_QUESTION, "note": ASK_PRIORITY_NOTE}
-    return {"ask": False, "priority": priority, "note": "묻지 않고 바로 찾는다. " + PRIORITY_NOTE}
+    return {"ask": False, "priority": priority, "note": "기준은 묻지 않는다. " + NEED_FIRST + " " + PRIORITY_NOTE}
 
 
 # 답 쓰는 순서(사용자 결정, 2026-11-26). 실사용: 상품 답을 쓴 뒤 record_item 을 여러 번 부르고 마지막에 영어 작업 보고를

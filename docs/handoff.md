@@ -7,7 +7,7 @@
 
 - (12/22) 고르는 기준은 브랜치 `claude/project-thread-0d0xso` 의 PR 에 있다. main 의 기준 커밋은 아래 `e67a39e` 그대로다.
 - 기준 커밋: `e67a39e`(코드 마지막 변경, 사용법 질문 즉시 답·대기 문구 "1분쯤"). 이 문서를 갱신한 커밋은 그 바로 다음이다. 브랜치는 `main`, origin 에 push 됨.
-- 시험: MCP 159 passed, 브릿지 115 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
+- 시험: MCP 160 passed, 브릿지 115 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
 - VPS 반영 순서(사용자가 한다): `git pull` → 브릿지 재시작 → Hermes 재시작(MCP 서버가 다시 뜸) → `~/.hermes/` 의 SKILL·SOUL 사본 갱신. 작업자는 `~/.hermes/` 를 건드리지 않는다.
 
 **12/22 에 바뀐 것 요약** (자세한 것은 2-8)
@@ -422,7 +422,9 @@ callback `outcome` 값:
 - 왜: 12/21 아버지 시험. 쿠팡 검색 화면에서 더 나은 것을 직접 고를 수 있어 좋았고, 값이 가장 중요할 때는 답이 맞지 않았다. 어머니는 똑같은 것을 원하신다.
 - 칸: `priority`("" 모름 | `same` | `price`), `priority_asked_on`(물어본 날). 옛 파일은 둘 다 "" 로 읽혀 이미 쓰시던 분도 한 번 묻는다.
 - 묻기: 도구 응답의 `priority_note` 가 `ASK_PRIORITY_NEXT` 면 에이전트가 찾기 전에 `ask_priority(client_id)` 를 부른다. 도구가 평생 한 번만 ask=true 를 주고 그 순간 날짜를 채운다.
-  확인 질문(chosen)·재구매("똑같은 거")·기준이 부탁에 있을 때·링크 확인·목록에서는 묻지 않는다. 답을 받으면 저장하고 앞 부탁을 바로 찾는다.
+  확인 질문(chosen)·재구매("똑같은 거")·기준이 부탁에 있을 때·링크 확인·목록에서는 묻지 않는다. 답을 받으면 저장하고 `next_step`(`PRIORITY_SAVED_NEXT`)을 따른다.
+- (12/22 15:20 실화면) 기준 질문·저장·쿠팡 검색 버튼 맨 앞은 됐다. "건전지 찾아줘"에 크기·개수·기준을 한 번에 물었고 바로가기만 누르자 크기를 모른 채 찾아 AA+AAA 세트가 1번으로 나갔다.
+  그래서 기준 질문은 혼자 묻고, 틀리면 못 쓰는 규격(`NEED_FIRST`)이 비어 있으면 찾기 전에 묻는다. 에이전트가 그래도 섞어 물으면 브릿지가 바로가기를 붙이지 않는다(글로 모두 답하시게).
 - 브릿지: `PRIORITY_QUESTION_MARK`("싼 게 중요하세요")가 있는 답에 바로가기 "똑같은 게 중요해요"·"싼 게 중요해요". 평생 한 번뿐이라 질문형 답 보내지 않기에서 뺀다. MCP `PRIORITY_QUESTION` 과 문구를 맞춘다.
 - `price`: place_rules 에 `PRICE_FIRST_NOTE`(웹 후보를 배송비 더한 값 순서로, coupang_only 는 없음)·`PRICE_COUPANG_NOTE`(쿠팡을 쓰는 분). 네이버를 앞에 두는 `NAVER_FIRST_NOTE` 는 싣지 않는다.
   coupang_search·coupang_search_link 의 `priority='price'` 에 `COUPANG_PRICE_RULES`·`COUPANG_PRICE_LINK_RULES` 가 더해진다: 로켓보다 값이 먼저, 이름에 개수가 있으면 1개 값으로 견주기, 쿠팡 검색 버튼 맨 앞.
@@ -496,7 +498,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 
 ```bash
 cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 115 passed
-cd mcp && uv run --extra dev python -m pytest -q                # MCP: 159 passed
+cd mcp && uv run --extra dev python -m pytest -q                # MCP: 160 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.

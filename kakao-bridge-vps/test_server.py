@@ -1102,14 +1102,16 @@ def test_shop_mode_question_gets_its_own_quick_replies_only() -> None:
 
 
 def test_priority_question_gets_two_quick_replies_and_is_always_sent() -> None:
-    """12/22: 고르는 기준 질문. 평생 한 번만 물으므로 처리 중 새 메시지가 와도 보낸다. 다른 질문과 한 메시지여도 바로가기가 붙는다."""
+    """12/22: 고르는 기준 질문. 평생 한 번만 물으므로 처리 중 새 메시지가 와도 보낸다. 다른 질문이 섞이면 바로가기를 붙이지 않는다."""
     q = "똑같은 게 중요하세요, 싼 게 중요하세요?"
-    for text in (q, f"노란 바늘이 있는 흰색 탁상시계로 보여요. 맞으세요?\n{q}"):
+    for text in (q, f"노란 바늘이 있는 흰색 탁상시계로 보여요.\n{q}"):
         body = kakao_reply_body(text)
         assert _quick_labels(body) == ["똑같은 게 중요해요", "싼 게 중요해요"]
         assert all(x["messageText"] == x["label"] and len(x["label"]) <= QUICK_LABEL_MAX
                    for x in body["template"]["quickReplies"])
         assert not is_question_reply(text)
+    mixed = f"어떤 건전지세요? 크기를 알려 주세요.\n몇 개 들이로 필요하세요?\n{q}"
+    assert "quickReplies" not in kakao_reply_body(mixed)["template"] and not is_question_reply(mixed)
     assert ack_text("싼 게 중요해요") == QUICK_ACK                       # 누르면 바로 찾는다
 
 
