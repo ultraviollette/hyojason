@@ -721,7 +721,8 @@ def test_shape_log_keeps_only_the_shape(caplog, tmp_path) -> None:
     assert f"len={len(SECRET_UTTERANCE)}" in line
     assert line.endswith("shape=aaaaa://aaaa.aaaaaaaa.aaa/aa/aa9/aaaaaaaaaaa999.aaa?aaa=aa_가가_가가_x")
     for leaked in ("kakaocdn", "SecretToken", "123", "Zz", "사진", "USERSECRET", "😀"):
-        assert leaked not in caplog.text, leaked        # 실제 글자·주소·ID 는 로그에 없다
+        # 로그 내용만 본다(caplog.text 에는 "server.py:1233" 같은 코드 줄 번호가 있어 "123"에 걸렸다)
+        assert all(leaked not in r.getMessage() for r in caplog.records), leaked   # 실제 글자·주소·ID 는 로그에 없다
 
 
 def test_shape_log_only_for_photo_messages(caplog, tmp_path) -> None:
@@ -1098,6 +1099,29 @@ def test_shop_mode_question_gets_its_own_quick_replies_only() -> None:
     assert _quick_labels(body) == ["쿠팡에서만", "다른 데서도", "쿠팡 안 써요"]
     assert all(q["messageText"] == q["label"] and q["action"] == "message" for q in body["template"]["quickReplies"])
     assert len(_buttons(body)) == 2                                                     # 상품 버튼은 그대로
+
+
+def test_priority_question_gets_two_quick_replies_and_is_always_sent() -> None:
+    """12/22: 고르는 기준 질문. 평생 한 번만 물으므로 처리 중 새 메시지가 와도 보낸다. 다른 질문과 한 메시지여도 바로가기가 붙는다."""
+    q = "똑같은 게 중요하세요, 싼 게 중요하세요?"
+    for text in (q, f"노란 바늘이 있는 흰색 탁상시계로 보여요. 맞으세요?\n{q}"):
+        body = kakao_reply_body(text)
+        assert _quick_labels(body) == ["똑같은 게 중요해요", "싼 게 중요해요"]
+        assert all(x["messageText"] == x["label"] and len(x["label"]) <= QUICK_LABEL_MAX
+                   for x in body["template"]["quickReplies"])
+        assert not is_question_reply(text)
+    assert ack_text("싼 게 중요해요") == QUICK_ACK                       # 누르면 바로 찾는다
+
+
+def test_price_first_answer_keeps_search_button_first() -> None:
+    """12/22: 싼 게 중요한 분의 답: 쿠팡 검색 버튼 → 쿠팡 상품 후보 둘."""
+    text = ("'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
+            "1) 가 쌀소면 · 10개 · 지금 약 9,900원(1개에 약 990원)\n2) 나 쌀소면 · 3개 · 지금 약 4,500원(1개에 약 1,500원)\n\n"
+            "쿠팡 검색: https://link.coupang.com/a/abc\n"
+            "1번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=1\n2번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=2")
+    body = kakao_reply_body(text)
+    assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 쿠팡에서 보기", "2번 쿠팡에서 보기"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
 
 
 def test_no_quick_replies_for_unnumbered_links() -> None:
