@@ -120,7 +120,10 @@ async def ask_hermes(s: Settings, client: httpx.AsyncClient, kakao_user_id: str,
     data = r.json()
     if Path(s.hermes_shape_flag).expanduser().exists():
         log.info(hermes_shape_line(data))
-    return extract_text(data) or EMPTY_MSG
+    reply, removed = strip_self_talk(extract_text(data))
+    if removed:                      # 문장 내용은 남기지 않는다
+        log.info("path=self_talk removed=%d", removed)
+    return reply or EMPTY_MSG
 
 
 # ---------- Hermes 응답 모양 로그 (디버그, 기본 꺼짐) ----------
@@ -184,6 +187,44 @@ def is_non_user_reply(text: str) -> bool:
         return False
     ratio = h / total
     return ratio < NON_USER_HANGUL_MAX or (ratio < NON_USER_MARK_HANGUL_MAX and bool(_NON_USER_MARKS.search(text)))
+
+
+# ---------- 답 앞의 혼잣말 빼기 ----------
+# 12/22 실사용: 질문 앞에 "크기를 먼저 물어야 해요."(aef4ff4), "건전지 크기를 먼저 물어야 한다."(f1fb3f6)가 나갔다. 프롬프트로는 막히지 않았다.
+# Hermes 0.19.0 소스(gateway/platforms/api_server.py 의 _extract_output_items)를 보면 응답의 글은 마지막 답 하나뿐이라,
+# 도구를 부르기 전의 글이 붙은 것이 아니라 모델이 마지막 답 안에 쓴 말이다. 그래서 여기서 문장 단위로 뺀다.
+# 빼는 것: 첫 질문·후보 줄·주소가 나오기 전의 문장 중 (1) 해라체("…한다.")로 끝나는 것(효자손 답은 늘 해요체다),
+# (2) "물어야 해요"처럼 자기 할 일을 말하는 것. "건전지는 크기가 틀리면 못 써요."처럼 사용자에게 하는 이유는 그대로 둔다.
+_PLAIN_END = re.compile(r"(?<!니)다[.!]$")
+_SELF_TASK = re.compile(r"(물어|물어봐|여쭤|여쭤봐|검색해|저장해|호출해|불러)야\s*(해요|돼요|되어요|하겠어요|겠어요|합니다|됩니다)[.!]$")
+_SENTENCE_GAP = re.compile(r"(?<=[.!?？])[ \t]+")
+_BODY_START = re.compile(r"[?？]|https?://|^\s*\d+\s*[).번]", re.I)
+
+
+def strip_self_talk(text: str) -> tuple[str, int]:
+    """답 앞부분의 혼잣말 문장을 뺀다. 반환: (글, 뺀 문장 수). 뺄 것이 없거나 빼면 남는 글이 없으면 원문 그대로."""
+    lines, removed = (text or "").split("\n"), 0
+    for i, line in enumerate(lines):
+        kept, sentences = [], _SENTENCE_GAP.split(line)
+        stop = False
+        for j, sentence in enumerate(sentences):
+            if _BODY_START.search(sentence):
+                kept += sentences[j:]
+                stop = True
+                break
+            s = sentence.strip()
+            if _PLAIN_END.search(s) or _SELF_TASK.search(s):
+                removed += 1
+            else:
+                kept.append(sentence)
+        if len(kept) != len(sentences):
+            lines[i] = " ".join(kept)
+        if stop:
+            break
+    if not removed:
+        return text, 0
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return (out, removed) if out else (text, 0)
 
 
 def extract_text(data: Any) -> str:

@@ -1597,3 +1597,52 @@ def test_howto_log_has_kind_only_and_works_without_callback(caplog) -> None:
     assert h.calls == [] and h.callbacks == []
     for leaked in ("사용", "어떻게"):
         assert leaked not in caplog.text
+
+
+# ---------- 답 앞의 혼잣말 빼기(12/22) ----------
+from server import FAIL_MSG, HOWTO_MSG, ask_hermes, strip_self_talk  # noqa: E402
+
+ASK_SIZE = "AA(손가락 굵기)인가요, AAA(그보다 가는 것)인가요? 아니면 동전처럼 둥글고 납작한 건가요?"
+
+
+@pytest.mark.parametrize("raw,want", [
+    (f"건전지 크기를 먼저 물어야 한다.\n\n{ASK_SIZE}", ASK_SIZE),                                        # 15:38 실화면
+    (f"건전지는 크기가 틀리면 못 써요. 크기를 먼저 물어야 해요.\n\n건전지 {ASK_SIZE}",
+     f"건전지는 크기가 틀리면 못 써요.\n\n건전지 {ASK_SIZE}"),                                             # 15:30 실화면: 이유는 남긴다
+    (f"크기를 먼저 물어야 한다. {ASK_SIZE}", ASK_SIZE),                                                    # 한 줄로 이어진 경우
+    (f"기준을 저장했다. 이제 크기를 묻는다.\n{ASK_SIZE}", ASK_SIZE),
+])
+def test_self_talk_before_question_is_removed(raw, want) -> None:
+    assert strip_self_talk(raw)[0] == want
+
+
+@pytest.mark.parametrize("text", [
+    ASK_SIZE, f"건전지는 크기가 틀리면 못 써요.\n{ASK_SIZE}", "똑같은 게 중요하세요, 싼 게 중요하세요?",
+    "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.", "제가 찾는 방법으로는 못 찾았어요.",
+    "안녕하세요, 효자손이에요. 사고 싶은 물건의 사진이나 이름을 보내 주시면 찾아 드릴게요. 결제는 직접 하셔야 해요.",
+    "옵션은 들어가서 확인하셔야 해요.", "크기를 먼저 물어야 한다.",                                          # 이것뿐이면 빈 답이 되므로 그대로
+    f"찾았어요.\n1) 오늘도 걷는다. · 1권 · 지금 약 9,900원\n   무료배송\n1번 11번가: {P1}",                   # 후보 줄부터는 건드리지 않는다
+    REPORT_REPLY, REORDER_REPLY, CHOSEN_TEXT, FAIL_MSG, HOWTO_MSG, "",
+])
+def test_normal_replies_are_untouched(text) -> None:
+    assert strip_self_talk(text) == (text, 0)
+
+
+def test_all_known_candidate_replies_are_untouched() -> None:
+    for text in (_cand_reply(1), _cand_reply(2), _cand_reply(3),
+                 f"{DISCLOSURE}\n'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
+                 "1) 가 쌀소면 · 10개 · 지금 약 9,900원\n\n쿠팡 검색: https://link.coupang.com/a/abc"):
+        assert strip_self_talk(text) == (text, 0)
+
+
+def test_self_talk_is_removed_from_hermes_reply_and_log_has_no_text(caplog) -> None:
+    async def run() -> str:
+        async def handler(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"output": [{"type": "message", "content": [
+                {"type": "output_text", "text": f"건전지 크기를 먼저 물어야 한다.\n\n{ASK_SIZE}"}]}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await ask_hermes(Settings(hermes_api_url=HERMES, **FAST), client, "u", "싼 게 중요해요", [], "c")
+
+    with caplog.at_level("INFO"):
+        assert asyncio.run(run()) == ASK_SIZE
+    assert "path=self_talk removed=1" in caplog.text and "물어야" not in caplog.text
