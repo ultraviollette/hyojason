@@ -100,3 +100,12 @@ def test_priority_is_asked_alone_and_needed_spec_comes_before_search() -> None:
     assert saved["next_step"] == server.PRIORITY_SAVED_NEXT and server.NEED_FIRST in saved["next_step"]
     assert "next_step" not in server.save_client_profile("kakao", "u", display_name="아버지")
     assert server.NEED_FIRST in server.ask_priority(cid)["note"]
+
+
+def test_need_note_covers_all_products_and_does_not_add_photo_questions() -> None:
+    """12/22 의뢰인: 건전지처럼 묻는 방식을 모든 물건에. 기준을 이미 아는 분·처음 온 분에게도 도구 응답으로 싣는다."""
+    server.save_client_profile("kakao", "u", priority="price")
+    for uid in ("u", "nobody"):
+        assert server.resolve_client("kakao", uid)["need_note"] == server.NEED_FIRST
+    assert "어떤 물건이든" in server.NEED_FIRST and "괄호" in server.NEED_FIRST
+    assert "사진으로 부탁하신 물건에는 이 질문을 더하지 않는다" in server.NEED_FIRST and "바로 찾는다" in server.NEED_FIRST

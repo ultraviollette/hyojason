@@ -115,7 +115,14 @@ ASK_PRIORITY_NEXT = ("고르는 기준을 아직 묻지 않았다. 물건을 찾
                      "링크 확인, 고른 것 알려 주기, 고르신 물건 목록, 인사.")
 # 12/22 15:20 실사용: "건전지 찾아줘"에 크기·개수·기준을 한 번에 물었고, 바로가기만 누르시자 크기를 모른 채 찾아 AA+AAA 섞인
 # 세트가 1번으로 나갔다. 기준 질문은 혼자 묻고, 꼭 필요한 답(NEED_FIRST)은 그다음 턴에 찾기 전에 묻는다.
-NEED_FIRST = ("틀리면 못 쓰는 규격(건전지 크기, 옷·신발 사이즈, 프린터 잉크 기종 등)이 대화·사진·프로필에 없으면 검색하지 않고 그것부터 묻는다. "
+# 12/22 15:44 의뢰인: 건전지뿐 아니라 모든 물건을 이 방식으로. 물건 목록이 아니라 판단 기준과 묻는 법으로 적고, resolve_client 응답에도 싣는다(need_note).
+NEED_FIRST = ("어떤 물건이든 찾기 전에 '이걸 모르고 사면 안 맞거나 못 쓰게 되는 것'이 있는지 본다. 예: 건전지·전구의 크기, 프린터 잉크·필터·부품이 "
+              "들어갈 기계 이름, 기저귀·옷·신발 사이즈, 휴대폰 케이스의 기종. 그것이 대화·사진·프로필에 없으면 검색하지 않고 그것부터 묻는다. "
+              "묻는 법: 전문 용어나 숫자만 묻지 않고, 눈으로 보거나 쓰는 곳으로 구별되는 보기를 2~4개 드리고 규격 이름은 괄호에 넣는다"
+              "(예: '리모컨에 들어가는 가는 것(AAA), 그보다 조금 굵은 것(AA)'). 보기로 나눌 수 없으면 어디를 보면 되는지 알려 드리거나 "
+              "사진을 부탁한다(예: '프린터에 적힌 이름을 알려 주시거나 사진을 찍어 보내 주세요'). 확실하지 않은 규격은 보기로 지어내지 않는다. "
+              "사진으로 부탁하신 물건에는 이 질문을 더하지 않는다: 사진에서 읽은 값으로 하는 확인 질문 하나(SKILL 1-a·1-c)로 끝낸다. "
+              "휴지·세제·국수처럼 어느 것을 사도 쓸 수 있는 물건은 묻지 않고 바로 찾는다. "
               "함께 물을 것이 있으면 그 메시지에 모은다. 답에 그 규격이 빠졌으면 그것만 한 번 더 묻는다. 모른다거나 아무거나 괜찮다고 하시면 넓게 찾는다. "
               "개수·예산·색처럼 몰라도 찾을 수 있는 것만 빠졌으면 묻지 않고 바로 찾는다.")
 ASK_PRIORITY_NOTE = (f"이번 답은 '{PRIORITY_QUESTION}' 이 질문 하나만 글자 그대로 묻는다. 이번 턴에는 검색하지 않는다. "
@@ -204,12 +211,13 @@ def resolve_client(channel: str, channel_user_id: str) -> dict[str, Any]:
     확인받은 chosen item 에 url 이 있으면 다시 검색하지 않고 그 주소를 드린다(seen_price_krw 는 그 날짜에 본 가격).
     쿠팡 chosen(url 없음)은 다시 검색한다.
     priority: 고르는 기준("same" 똑같은 게 중요 | "price" 싼 게 중요 | "" 모름). priority_note 를 따른다(찾기 전에 한 번 묻기, 말로 바꾸기).
+    need_note: 물건을 찾아 달라는 부탁이면 찾기 전에 따른다(모르면 못 쓰게 되는 것만 먼저, 쉬운 보기로 묻기).
     place_rules 가 있으면 후보를 드리는 답에서 반드시 따른다. items_omitted 는 빼고 돌려준 오래된 found 건수.
     found=false 면 처음 온 분이다."""
     cid = profiles.resolve_client_id(channel, channel_user_id)
     view, omitted = _view_response(cid)
-    return _with_place_rules({"found": cid is not None, "client_id": cid, "profile": view, "items_omitted": omitted},
-                             view)
+    return _with_place_rules({"found": cid is not None, "client_id": cid, "profile": view, "items_omitted": omitted,
+                              "need_note": NEED_FIRST}, view)
 
 
 @mcp.tool()

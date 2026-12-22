@@ -7,7 +7,7 @@
 
 - (12/22) 고르는 기준은 브랜치 `claude/project-thread-0d0xso` 의 PR 에 있다. main 의 기준 커밋은 아래 `e67a39e` 그대로다.
 - 기준 커밋: `e67a39e`(코드 마지막 변경, 사용법 질문 즉시 답·대기 문구 "1분쯤"). 이 문서를 갱신한 커밋은 그 바로 다음이다. 브랜치는 `main`, origin 에 push 됨.
-- 시험: MCP 160 passed, 브릿지 136 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
+- 시험: MCP 161 passed, 브릿지 136 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
 - VPS 반영 순서(사용자가 한다): `git pull` → 브릿지 재시작 → Hermes 재시작(MCP 서버가 다시 뜸) → `~/.hermes/` 의 SKILL·SOUL 사본 갱신. 작업자는 `~/.hermes/` 를 건드리지 않는다.
 
 **12/22 에 바뀐 것 요약** (자세한 것은 2-8)
@@ -433,6 +433,8 @@ callback `outcome` 값:
   coupang_search·coupang_search_link 의 `priority='price'` 에 `COUPANG_PRICE_RULES`·`COUPANG_PRICE_LINK_RULES` 가 더해진다: 로켓보다 값이 먼저, 이름에 개수가 있으면 1개 값으로 견주기, 쿠팡 검색 버튼 맨 앞.
 - 바꾸기: "이번엔 싼 걸로"는 이번에만, "앞으로/항상/이제부터"나 바로가기와 같은 말은 저장.
 - 로그: `path=ask_priority outcome=<ask|skip|no_profile>`.
+- (12/22 15:44 실화면, 의뢰인 결정) 혼잣말 없이 "리모컨에 들어가는 가는 것(AAA), 그보다 조금 굵은 것(AA)…"으로 크기부터 물었다. 이 방식을 모든 물건에 쓴다: `NEED_FIRST` 를 물건 목록이 아니라
+  판단 기준(모르고 사면 못 쓰게 되는 것)과 묻는 법(눈으로 구별되는 보기, 없으면 볼 곳·사진)으로 바꾸고, resolve_client 의 `need_note` 로 늘 싣는다. 사진 부탁(1-a·1-c)에는 질문을 더하지 않고, 어느 것을 사도 되는 물건은 바로 찾는다.
 - 되돌리기: 12/22 전 코드는 이 두 칸을 모르고 다음 저장 때 notes 로 옮긴다(값은 남지만 다시 올리면 한 번 더 묻는다).
 
 ## 3. 이번에 바뀐 프롬프트 규칙의 위치
@@ -501,7 +503,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 
 ```bash
 cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 136 passed
-cd mcp && uv run --extra dev python -m pytest -q                # MCP: 160 passed
+cd mcp && uv run --extra dev python -m pytest -q                # MCP: 161 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.
 - 프롬프트(SOUL·SKILL) 규칙은 테스트로 확인되지 않는다. 실사용으로 본다.
