@@ -1674,3 +1674,61 @@ def test_self_talk_is_removed_from_hermes_reply_and_log_has_no_text(caplog) -> N
     with caplog.at_level("INFO"):
         assert asyncio.run(run()) == ASK_SIZE
     assert "path=self_talk removed=1" in caplog.text and "물어야" not in caplog.text
+
+
+# ---------- 영어로 쓴 속생각 빼기(12/22) ----------
+from server import EMPTY_MSG, strip_english_talk  # noqa: E402
+
+CONFIRM_Q = "지난번 쌀 소면 맞으세요?"
+LEAK = "There's a chosen record for 쌀 소면, so start with the confirm phrase."
+
+
+@pytest.mark.parametrize("raw,want", [
+    (f"{LEAK}\n\n{CONFIRM_Q}", CONFIRM_Q),                                                    # 16:12 실화면
+    (f"{LEAK} {CONFIRM_Q}", CONFIRM_Q),
+    (f"{LEAK}{CONFIRM_Q}", CONFIRM_Q),
+    (f"Start with the confirm phrase: {CONFIRM_Q}", CONFIRM_Q),
+    (f'Start with the confirm phrase: "{CONFIRM_Q}"', CONFIRM_Q),
+    (f"The user wants 쌀 소면. Priority is already set.\nLet me ask.\n\n{CONFIRM_Q}", CONFIRM_Q),
+    (f"Should I ask the size first?\n{ASK_SIZE}", ASK_SIZE),
+    (f"**Now I need to confirm the item**\n{CONFIRM_Q}", CONFIRM_Q),
+    ("네, 1번으로 적어 뒀어요.\n\nI've recorded it as chosen.", "네, 1번으로 적어 뒀어요."),         # 답 뒤에 붙은 것
+])
+def test_english_talk_is_removed(raw, want) -> None:
+    out, n = strip_english_talk(raw)
+    assert out == want and n >= 1
+
+
+@pytest.mark.parametrize("text", [
+    "지난번 MegRhythm Steam Eye Mask 유자향 맞으세요?", "지난번 Bath and Body Works in the Stars 맞으세요?",
+    "CR2032인가요, AA인가요, AAA인가요?", "Dr. Jart+ Cicapair 크림으로 보여요.", "Johnson & Johnson Co. 로션이에요.",
+    "SONY WH-1000XM5 헤드폰이요?", "The North Face", "Crest 3D White", "사진에 'Made in Japan for the best' 라고 적혀 있어요.",
+    f"1) The North Face Jacket for Men and Women · M · 지금 약 99,000원\n   무료배송\n1번 11번가: {P1}",
+    f"Head & Shoulders with the Mint · 지금 약 9,900원\n공식몰: {P1}",
+    ASK_SIZE, REORDER_REPLY, CHOSEN_TEXT, FAIL_MSG, HOWTO_MSG, DISCLOSURE, _cand_reply(3), WEB_REPLY, COUPANG_REPLY, "",
+])
+def test_product_names_links_and_prices_stay(text) -> None:
+    assert strip_english_talk(text) == (text, 0)
+
+
+def _ask(reply: str) -> str:
+    async def run() -> str:
+        async def handler(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"output": [{"type": "message", "content": [{"type": "output_text", "text": reply}]}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await ask_hermes(Settings(hermes_api_url=HERMES, **FAST), client, "u", "쌀 소면 찾아줘", [], "c")
+    return asyncio.run(run())
+
+
+def test_leak_is_gone_from_kakao_answer_and_buttons_come_back(caplog) -> None:
+    """영어가 앞에 있으면 첫 줄이 확인 질문이 아니라서 바로가기도 붙지 않았다."""
+    with caplog.at_level("INFO"):
+        out = _ask(f"{LEAK}\n\n{CONFIRM_Q}")
+    assert out == CONFIRM_Q and _quick_labels(kakao_reply_body(out)) == ["네, 그거요", "새로 찾아줘"]
+    assert "path=self_talk removed=0 english=1" in caplog.text and "chosen record" not in caplog.text
+
+
+def test_all_english_never_becomes_an_empty_answer() -> None:
+    assert _ask("Let me search.") == EMPTY_MSG
+    long = "The user has already received the answer, so there is nothing more to do for this request."
+    assert _ask(long) == long and is_non_user_reply(long)          # 뒤에서 FAIL_MSG 로 바뀐다(로그 non_user_reply)
