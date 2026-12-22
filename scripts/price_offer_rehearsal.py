@@ -32,7 +32,7 @@ def start(client_id: str) -> str:
     shutil.copy2(path, backup)
     p = profiles.get_profile(client_id)
     today = datetime.now(profiles.KST).date()
-    p["preferences"].update(priority="same", price_offered_on="",
+    p["preferences"].update(priority="same", price_offered_on="", same_offered_on="",
                             price_pick_dates=[(today - timedelta(days=d)).isoformat() for d in (2, 1)])
     profiles._write(p)
     return "연습을 시작했어요. 싼 걸로 찾아 하나만 고르시면 질문이 나와요."

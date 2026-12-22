@@ -141,7 +141,17 @@ PRICE_OFFER_NOTE = (f"이번 답은 '적어 뒀어요' 한 줄을 쓰고, 줄을
                     "'네, 앞으로 싼 것부터 찾아 드릴게요.' 한 줄로만 답한다. "
                     f"'{PRICE_OFFER_NO}' 또는 같은 뜻의 답이면 저장하지 않고 '네, 지금처럼 찾아 드릴게요.' 한 줄로만 답한다. "
                     "답이 없거나 다른 말씀을 하시면 그 말씀을 따르고 다시 여쭙지 않는다.")
-PRIORITY_SAVED_NEXT = (f"'{PRICE_OFFER_YES}'에 대한 저장이면 이미 물건을 고르신 뒤이니 찾지 않고 '네, 앞으로 싼 것부터 찾아 드릴게요.' 한 줄로만 답한다. "
+# 싼 게 중요한 분이 "똑같은 걸로 찾아줘"로 찾아 고르셨을 때(12/22 의뢰인 결정). 브릿지 SAME_OFFER_MARK("앞으로도 똑같은 것부터 볼까요")와 맞춘다.
+SAME_OFFER_QUESTION = "앞으로도 똑같은 것부터 볼까요?"
+SAME_OFFER_YES = "네, 똑같은 것부터요"
+SAME_OFFER_NOTE = (f"이번 답은 '적어 뒀어요' 한 줄을 쓰고, 줄을 바꿔 '{SAME_OFFER_QUESTION}'를 글자 그대로 붙인다. 다른 질문은 섞지 않는다. "
+                   "아직 기준을 바꾸지 않는다. "
+                   f"'{SAME_OFFER_YES}' 또는 같은 뜻의 답을 받으면 save_client_profile(priority='same') 으로 저장하고, 다시 찾지 않고 "
+                   "'네, 앞으로 똑같은 것부터 찾아 드릴게요.' 한 줄로만 답한다. "
+                   f"'{PRICE_OFFER_NO}' 또는 같은 뜻의 답이면 저장하지 않고 '네, 지금처럼 찾아 드릴게요.' 한 줄로만 답한다. "
+                   "답이 없거나 다른 말씀을 하시면 그 말씀을 따르고 다시 여쭙지 않는다.")
+PRIORITY_SAVED_NEXT = (f"'{PRICE_OFFER_YES}'·'{SAME_OFFER_YES}'에 대한 저장이면 이미 물건을 고르신 뒤이니 찾지 않고 '네, 앞으로 싼 것부터 찾아 드릴게요.'·"
+                       "'네, 앞으로 똑같은 것부터 찾아 드릴게요.' 한 줄로만 답한다. "
                        "그 밖에는 이렇게 한다: 기준을 저장했다. 저장했다는 말만 하지 않는다. 앞에 부탁하신 물건이 있으면 이어서 한다. " + NEED_FIRST +
                        " 사진으로 부탁하셨는데 물건 확인이 필요하면(SKILL 1-a·1-c) 그 확인을 지금 한다. 물을 것이 없으면 바로 그 기준으로 찾아 드린다.")
 # 바로가기 "더 싼 걸로 찾아줘"(브릿지 QUICK_CHEAPER, 12/22 의뢰인 결정). priority_note 와 싼 순서 검색의 rules 에 싣는다.
@@ -149,11 +159,19 @@ CHEAPER_RULE = ("'더 싼 걸로 찾아줘'라고 하시면 앞 답과 같은 �
                 "조건(크기·용량·브랜드)은 그대로 지키고 다시 묻지 않는다. 앞 답에서 드린 것보다 싼 것만 낸다(개수가 다르면 1개 값으로 견준다). "
                 "싼 것이 없으면 안내 문장 대신 '앞에서 보여 드린 것보다 싼 건 못 찾았어요.'라고 쓰고, 쿠팡을 쓰는 분이면 쿠팡 검색 버튼 하나를 드린다. "
                 "이렇게 찾은 것을 고르시면 record_item(status='chosen', asked_cheap=true) 로 남긴다.")
+# 바로가기 "똑같은 걸로 찾아줘"(브릿지 QUICK_SAME, 12/22 의뢰인 결정). 싼 순서로 드린 답에 붙는다. "치약 찾아줘"처럼 무엇과 똑같은 것인지
+# 모르면 먼저 여쭤본다. 쿠팡에서 고르신 기록은 사용자가 말한 이름뿐이라(약관) 브랜드·주소가 없으면 어느 물건인지 알 수 없다.
+SAME_ASK = "쓰시던 게 어떤 거예요? 이름을 알려 주시거나 사진을 찍어 보내 주세요."
+SAME_RULE = ("'똑같은 걸로 찾아줘'라고 하시면 앞 답과 같은 물건을 이번에만 priority='same' 으로 다시 찾는다. 기준은 저장하지 않는다. 이번에는 priority=price 규칙"
+             "(싼 순서, 쿠팡 검색 버튼 맨 앞)을 쓰지 않는다. 무엇과 똑같은 것인지부터 본다: (1) 이 부탁에 사진이나 브랜드·제품 이름이 있으면 그 물건을 바로 찾는다. "
+             "(2) 없으면 같은 종류의 고르신 기록(chosen) 중 brand 나 url 이 있는 것의 confirm_phrase 로 확인한다. 그 확인에 이미 '새로 찾아줘'라고 하셨으면 (3)으로 간다. "
+             f"(3) 둘 다 없으면 찾지 않고 '{SAME_ASK}'라고만 묻는다. 모른다고 하시면 더 묻지 않고 넓게 찾는다. "
+             "이렇게 찾은 것을 고르시면 record_item(status='chosen', asked_same=true) 로 남긴다.")
 PRIORITY_NOTE = ("고르는 기준(priority)은 same(똑같은 게 중요) / price(싼 게 중요)이다. '이번엔 싼 걸로', '제일 싼 걸로 찾아줘'처럼 이번 부탁에만 "
                  "하신 말이면 저장하지 않고 이번에만 coupang_search·coupang_search_link 의 priority 에 'price' 를 넣고 "
                  "웹 후보도 싼 순서로 둔다. '똑같은 거', '또 사고 싶어'라고 하신 부탁은 이번에만 priority='same' 이다. '앞으로', '항상', '이제부터' 같은 말이 있거나 "
                  "'싼 게 중요해요', '똑같은 게 중요해요'라고 하시면 save_client_profile(priority=…) 로 바꾼다. 바꾸기만 하신 말이면 한 줄로 답한다: "
-                 "price → '네, 앞으로 싼 것부터 찾아 드릴게요.' / same → '네, 앞으로 똑같은 것부터 찾아 드릴게요.' " + CHEAPER_RULE)
+                 "price → '네, 앞으로 싼 것부터 찾아 드릴게요.' / same → '네, 앞으로 똑같은 것부터 찾아 드릴게요.' " + CHEAPER_RULE + " " + SAME_RULE)
 NO_LOWEST_CLAIM = "'최저가', '제일 싸요', '가장 싼'이라고 말하지 않는다(모든 가게를 본 것이 아니고 배송비를 모를 수 있다)."
 PRICE_FIRST_NOTE = ("이분은 싼 게 중요하다(priority=price). 웹 후보는 국내 후보 중 배송비를 더한 값(배송비를 모르면 보인 값)이 싼 순서로 둔다. "
                     "네이버·공식몰을 앞에 두는 순서보다 이 순서가 먼저다. 개수가 다르면 1개 값으로 견준다. " + NO_LOWEST_CLAIM)
@@ -327,7 +345,7 @@ if not _record_log.handlers:
 @mcp.tool()
 def record_item(client_id: str, status: str, name: str, brand: str = "", options: dict[str, str] | None = None,
                 seller: str = "", seen_price_krw: int | None = None, url: str = "",
-                match: str = "", asked_cheap: bool = False) -> dict[str, Any]:
+                match: str = "", asked_cheap: bool = False, asked_same: bool = False) -> dict[str, Any]:
     """찾아 드린 물건(status="found")과 사용자가 고른 물건(status="chosen")을 프로필에 남긴다. client_id 는 resolve_client 가 준 값.
     name: 제품 이름(필수). brand: 브랜드(모르면 비움). options: 그 물건에서 갈리는 것 {"용량": "240ml", "색": "네이비"} (6개까지).
     seller: 판매처 이름. seen_price_krw: 그때 본 실제 판매가(원, 줄 그어진 정가가 아님). 적혀 있던 경우만, 모르면 비운다.
@@ -342,6 +360,8 @@ def record_item(client_id: str, status: str, name: str, brand: str = "", options
     바로가기 "N번으로 할게요"가 오면 바로 앞 답의 N번 후보를 다시 검색하지 않고 chosen 으로 기록한다(SKILL 7-a).
     asked_cheap: chosen 일 때만. 이 물건을 찾으면서 사용자가 "싼 걸로", "더 싼 거 없어?"(바로가기 "더 싼 걸로 찾아줘"도)처럼 싼 것을 찾아 달라고 직접 말하셨으면 true.
     고르신 것의 값이 싸 보인다는 이유로는 true 로 하지 않는다(짐작하지 않는다). 모르면 비운다.
+    asked_same: chosen 일 때만. 사용자가 "똑같은 걸로 찾아줘"라고 하셔서 다시 찾은 것을 고르셨으면 true. asked_cheap 과 함께 넣지 않는다(나중에 하신 말만).
+    same_offer_note 가 있을 때만 그대로 따라 똑같은 것부터 볼지 여쭤본다.
     price_offer_note 가 있을 때만 그대로 따라 싼 것부터 볼지 여쭤본다. 없으면 여쭤보지 않는다.
     결제했는지는 알 수 없으므로 기록하지 않는다. 날짜는 서버가 채운다.
     같은 날 같은 브랜드·이름·옵션의 found 를 chosen 으로 남기면 그 항목이 chosen 으로 바뀐다(판매처가 둘 다 적혀 있고 다르면
@@ -362,7 +382,12 @@ def record_item(client_id: str, status: str, name: str, brand: str = "", options
         out["line_note"] = CANDIDATE_LINE_RULE
     if ask_payment:  # 11/20 실사용: 후보를 기록하고도 답에 결제 질문만 써서 후보가 사라졌다
         out["ask_payment_note"] = ASK_PAYMENT_NOTE
-    if item["status"] == "chosen" and status == "chosen" and asked_cheap:
+    if status == "chosen" and asked_same:
+        offer = profiles.note_same_pick(client_id)
+        _record_log.info("path=same_pick outcome=%s", "ask" if offer else "skip")
+        if offer:
+            out["same_offer_note"] = SAME_OFFER_NOTE
+    elif status == "chosen" and asked_cheap:
         offer = profiles.note_price_pick(client_id)
         _record_log.info("path=price_pick outcome=%s", "ask" if offer else "skip")
         if offer:
@@ -553,6 +578,7 @@ COUPANG_PRICE_RULES = [
     "쿠팡 상품 후보는 최대 2개(버튼은 쿠팡 검색 버튼과 합쳐 3개까지). 후보를 정하면 coupang_search_link(priority='price')를 "
     "한 번 불러 쿠팡 검색 버튼을 링크 줄 맨 앞에 드린다.",
     CHEAPER_RULE,
+    SAME_RULE,
     NO_LOWEST_CLAIM,
 ]
 COUPANG_PRICE_LINK_RULES = [

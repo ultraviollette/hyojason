@@ -106,3 +106,38 @@ def test_rehearsal_asks_today_and_restores_profile_exactly(setup) -> None:
     rehearsal.stop(cid)
     assert (setup / f"{cid}.yaml").read_bytes() == before and (setup / f"{other}.yaml").read_bytes() == dad
     assert "바꾼 것은 없어요" in rehearsal.stop(cid)
+
+
+def test_same_pick_asks_price_person_once_and_only_changes_on_yes() -> None:
+    cid = _client(priority="price")
+    assert profiles.note_same_pick(cid, today="2026-01-01") is True
+    assert profiles.get_profile(cid)["preferences"]["priority"] == "price"
+    assert profiles.note_same_pick(cid, today="2026-03-31") is False       # 89일째
+    assert profiles.note_same_pick(cid, today="2026-04-01") is True
+    _client(priority="same")
+    assert profiles.note_same_pick(cid, today="2026-12-01") is False       # 이미 똑같은 게 중요
+
+
+def test_record_item_same_wins_over_cheap_and_found_is_ignored() -> None:
+    cid = _client(priority="price")
+    r = server.record_item(cid, status="found", name="치약", seller="쿠팡", match="same", asked_same=True)
+    assert "same_offer_note" not in r
+    r = server.record_item(cid, status="chosen", name="치약", seller="쿠팡", asked_same=True, asked_cheap=True)
+    assert r["same_offer_note"] == server.SAME_OFFER_NOTE and server.SAME_OFFER_QUESTION in r["same_offer_note"]
+    assert "price_offer_note" not in r
+    assert "same_offered_on" not in server.resolve_client("kakao", "u")["profile"]["preferences"]
+
+
+def test_same_rule_reaches_agent() -> None:
+    assert server.SAME_RULE in server.PRIORITY_NOTE and server.SAME_RULE in server.COUPANG_PRICE_RULES
+    assert server.SAME_ASK in server.SAME_RULE and server.SAME_OFFER_YES in server.PRIORITY_SAVED_NEXT
+
+
+def test_bridge_and_server_words_match() -> None:
+    """두 서비스가 문구로 이어진다. 한쪽만 바꾸면 바로가기가 조용히 사라진다."""
+    bridge = (Path(__file__).resolve().parents[2] / "kakao-bridge-vps" / "server.py").read_text(encoding="utf-8")
+    for q, mark in ((server.PRICE_OFFER_QUESTION, "앞으로 싼 것부터 볼까요"), (server.SAME_OFFER_QUESTION, "앞으로도 똑같은 것부터 볼까요"),
+                    (server.PRICE_LINK_LINE, "쿠팡 검색 화면에서 다른 것도 비교")):
+        assert mark in q and f'"{mark}"' in bridge
+    for word in (server.PRICE_OFFER_YES, server.PRICE_OFFER_NO, server.SAME_OFFER_YES):
+        assert f'"{word}"' in bridge

@@ -18,7 +18,8 @@
   다른 사람에게 연락하는 칸은 없다.
 - preferences.priority: 고르는 기준(same 똑같은 게 중요 | price 싼 게 중요 | "" 모름)과 물어본 날(priority_asked_on).
   평생 한 번만 묻는다: ask_priority 가 정하고 priority_asked_on 을 채운다. 사용자가 말하면 언제든 바꾼다.
-  price_pick_dates(싼 걸로 찾아 달라고 하시고 실제로 고르신 날)·price_offered_on(싼 것부터 볼지 여쭤본 날)은 note_price_pick 만 쓴다.
+  price_pick_dates(싼 걸로 찾아 달라고 하시고 실제로 고르신 날)·price_offered_on(싼 것부터 볼지 여쭤본 날)은 note_price_pick 만,
+  same_offered_on(똑같은 것부터 볼지 여쭤본 날)은 note_same_pick 만 쓴다.
 - history: 예전 log_recommendation 의 자유 형식 기록. 읽기만 하고 더 쓰지 않는다.
 """
 from __future__ import annotations
@@ -79,7 +80,8 @@ def empty_profile() -> dict[str, Any]:
         "channels": {"kakao_user_id": "", "telegram_chat_id": ""},
         "body": {"top_size": "", "bottom_size": "", "shoe_size_mm": "", "height_cm": "", "notes": ""},
         "preferences": {"likes": [], "dislikes": [], "brands_ok": [], "brands_avoid": [], "price_sensitivity": "medium",
-                        "priority": "", "priority_asked_on": "", "price_pick_dates": [], "price_offered_on": ""},
+                        "priority": "", "priority_asked_on": "", "price_pick_dates": [], "price_offered_on": "",
+                        "same_offered_on": ""},
         "shopping_rules": {"default_deadline_days": None, "allow_overseas_when_no_deadline": True,
                            "max_candidates": 3},
         "delivery": {"region": ""},
@@ -207,8 +209,9 @@ def standardize(raw: dict[str, Any], stem: str = "") -> tuple[dict[str, Any], li
             note("preferences.priority", priority)
         p["preferences"]["priority_asked_on"] = _str(prefs.pop("priority_asked_on", "")).strip()
         p["preferences"]["price_pick_dates"] = [d for d in _as_list(prefs.pop("price_pick_dates", None)) if _day(d)]
-        offered = _str(prefs.pop("price_offered_on", "")).strip()
-        p["preferences"]["price_offered_on"] = offered if _day(offered) else ""
+        for k in ("price_offered_on", "same_offered_on"):
+            offered = _str(prefs.pop(k, "")).strip()
+            p["preferences"][k] = offered if _day(offered) else ""
         for k, v in prefs.items():
             note(f"preferences.{k}", v)
     elif prefs:
@@ -510,6 +513,22 @@ def note_price_pick(client_id: str, today: str | None = None) -> bool:
     return ask
 
 
+def note_same_pick(client_id: str, today: str | None = None) -> bool:
+    """싼 게 중요한 분이 "똑같은 걸로 찾아줘"로 찾은 물건을 고르셨을 때 부른다. 앞으로도 똑같은 것부터 볼지 이번 답에서 여쭤볼지 돌려준다.
+    싼 순서로 드린 답을 보고 직접 누르신 것이라 한 번이면 여쭤본다(note_price_pick 은 여러 날을 센다).
+    True 를 준 순간 same_offered_on 을 채워, 답과 상관없이 PRICE_OFFER_QUIET 일 동안 다시 여쭙지 않는다."""
+    cur = get_profile(client_id)
+    if cur is None or cur["preferences"]["priority"] != "price":
+        return False
+    now = _day(today) if today else datetime.now(KST).date()
+    offered = _day(cur["preferences"]["same_offered_on"])
+    if offered and now - offered < timedelta(days=PRICE_OFFER_QUIET):
+        return False
+    cur["preferences"]["same_offered_on"] = now.isoformat()
+    _write(cur)
+    return True
+
+
 def _what(item: dict[str, Any]) -> str:
     return " ".join(x for x in (item.get("brand", ""), item.get("name", ""), *(item.get("options") or {}).values()) if x)
 
@@ -641,7 +660,7 @@ def agent_view(profile: dict[str, Any] | None) -> tuple[dict[str, Any] | None, i
     if profile is None:
         return None, 0
     view = copy.deepcopy(profile)
-    for k in ("price_pick_dates", "price_offered_on"):   # 코드만 쓰는 칸. 에이전트가 직접 세거나 말하지 않게 뺀다
+    for k in ("price_pick_dates", "price_offered_on", "same_offered_on"):   # 코드만 쓰는 칸. 에이전트가 직접 세거나 말하지 않게 뺀다
         view["preferences"].pop(k, None)
     for it in view["items"]:
         if it["status"] == "chosen":

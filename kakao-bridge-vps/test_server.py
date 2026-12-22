@@ -1127,6 +1127,13 @@ def test_price_offer_after_recording_gets_two_quick_replies() -> None:
     assert _quick_labels(kakao_reply_body("네, 앞으로 싼 것부터 찾아 드릴게요.")) == []
 
 
+def test_same_offer_after_recording_gets_two_quick_replies() -> None:
+    text = "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.\n앞으로도 똑같은 것부터 볼까요?"
+    assert strip_self_talk(text) == (text, 0) and not is_question_reply(text)
+    assert _quick_labels(kakao_reply_body(text)) == ["네, 똑같은 것부터요", "아니요, 지금처럼요"]
+    assert len("네, 똑같은 것부터요") <= QUICK_LABEL_MAX and ack_text("네, 똑같은 것부터요") == ACK_SHORT
+
+
 def test_price_first_answer_keeps_search_button_first() -> None:
     """12/22: 싼 게 중요한 분의 답: 쿠팡 검색 버튼 → 쿠팡 상품 후보 둘."""
     text = ("'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
@@ -1135,7 +1142,7 @@ def test_price_first_answer_keeps_search_button_first() -> None:
             "1번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=1\n2번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=2")
     body = kakao_reply_body(text)
     assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 쿠팡에서 보기", "2번 쿠팡에서 보기"]
-    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]   # 이미 싼 순서
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘", "똑같은 걸로 찾아줘"]   # 이미 싼 순서
 
 
 def test_no_quick_replies_for_unnumbered_links() -> None:
@@ -1143,7 +1150,7 @@ def test_no_quick_replies_for_unnumbered_links() -> None:
 
 
 def test_quick_labels_are_short_and_callback_log_has_count(caplog) -> None:
-    for label in ("더 싼 걸로 찾아줘", "9번으로 할게요", "다른 걸로 찾아줘", "쿠팡에서 골랐어요", "네, 그거요", "새로 찾아줘"):
+    for label in ("더 싼 걸로 찾아줘", "똑같은 걸로 찾아줘", "9번으로 할게요", "다른 걸로 찾아줘", "쿠팡에서 골랐어요", "네, 그거요", "새로 찾아줘"):
         assert len(label) <= QUICK_LABEL_MAX
     reply = _cand_reply(2)
 
@@ -1259,7 +1266,7 @@ def test_recorded_reply_gets_my_chosen_quick_reply(reply) -> None:
     ("내가 고른 물건", ACK_CHOSEN_LIST), ("  고른 물건 6번부터 ", ACK_CHOSEN_LIST),
     ("1번으로 할게요", ACK_SHORT), ("12번으로 할게요", ACK_SHORT), ("쿠팡에서 골랐어요", ACK_SHORT),
     ("쿠팡에서만", ACK_SHORT), ("다른 데서도", ACK_SHORT), ("쿠팡 안 써요", ACK_SHORT), ("네, 그거요", ACK_SHORT),
-    ("더 싼 걸로 찾아줘", QUICK_ACK), ("새로 찾아줘", QUICK_ACK), ("다른 걸로 찾아줘", QUICK_ACK), ("내가 고른 물건 보여줘", QUICK_ACK),
+    ("더 싼 걸로 찾아줘", QUICK_ACK), ("똑같은 걸로 찾아줘", QUICK_ACK), ("새로 찾아줘", QUICK_ACK), ("다른 걸로 찾아줘", QUICK_ACK), ("내가 고른 물건 보여줘", QUICK_ACK),
     ("1번으로 할게요!", QUICK_ACK), ("살색 내의", QUICK_ACK),
 ])
 def test_ack_text_exact_words_only(said, ack) -> None:
@@ -1468,6 +1475,20 @@ def test_cheaper_after_30_minutes_keeps_the_wish_for_later_choice() -> None:
     cheaper = _notes(h.calls[1])[1]
     assert "그때 드린 후보: 1) 스킨 보디수트" in cheaper and "더 싼 걸로 찾아줘' 대로 다시 찾는다" in cheaper and "이 후보들은 뺀다" not in cheaper
     assert "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\" / \"더 싼 걸로 찾아줘\"." in _notes(h.calls[2])[1]
+
+
+def test_same_after_30_minutes_keeps_the_wish_for_later_choice() -> None:
+    h = _Hermes([COUPANG_REPLY, WEB_REPLY, "네, 1번으로 적어 뒀어요."])
+
+    async def steps(send, clock):
+        await send("치약 찾아줘")
+        clock.t += 2 * 3600
+        await send("똑같은 걸로 찾아줘")
+        clock.t += 2 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[1])[1].endswith("'똑같은 걸로 찾아줘' 대로 한다.]")
+    assert "그때 사용자가 한 말: \"치약 찾아줘\" / \"똑같은 걸로 찾아줘\"." in _notes(h.calls[2])[1]
 
 
 def test_confirm_answer_after_30_minutes() -> None:
