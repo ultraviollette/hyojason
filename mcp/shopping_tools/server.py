@@ -8,6 +8,7 @@
   coupang_search_link      쿠팡 검색 화면 → 파트너스 주소(deeplink). 쿠팡 상품 후보를 못 낸 답의 쿠팡 검색 버튼
   check_product            사용자가 보낸 링크 하나를 읽고 Jev 게이트(재고·국내발송·기한·금지조건) 통과 여부
   check_candidates         웹 검색 후보 최대 3개를 동시에 읽고 낼지(show)·붙일 말(say)을 정함
+  ask_priority             고르는 기준(똑같은 것 / 싼 것) 질문. 평생 한 번만 ask=true
   record_item              찾아 드린(found)·고르신(chosen) 물건 기록 (칸·50건 상한을 코드로 강제)
   list_chosen              고르신 물건(chosen) 목록 → 정해진 꼴의 글(card_text). 브릿지가 카카오 listCard 로 바꾼다
 
@@ -103,8 +104,50 @@ COUPANG_UNSET_NOTE = ("쇼핑 방식을 아직 모른다(shop_mode=\"\"). '쿠�
                       "쿠팡 검색 버튼을 맨 앞에, 그 아래 국내 웹 후보를 둔다.")
 
 
+# 고르는 기준(의뢰인 결정, 2026-12-22). 12/21 아버지 시험: 쿠팡 검색 화면에서 더 나은 것을 직접 고를 수 있어 좋았고,
+# 값이 가장 중요할 때는 지금 답이 맞지 않았다. 찾기 전에 한 번 묻고, 싼 게 중요한 분께는 쿠팡 검색 버튼을 늘 맨 앞에 드린다.
+# 쿠팡 API 는 최대 10개만 주고 값에 배송비가 빠져 있어 최저가인지 알 수 없다. 그래서 최저가라고 말하지 않는다.
+# 질문 문구는 브릿지 PRIORITY_QUESTION_MARK("싼 게 중요하세요")와 맞춘다. 브릿지가 바로가기 두 개를 붙인다.
+PRIORITY_QUESTION = "똑같은 게 중요하세요, 싼 게 중요하세요?"
+ASK_PRIORITY_NEXT = ("고르는 기준을 아직 묻지 않았다. 물건을 찾아 달라는 부탁이면 검색 도구를 부르기 전에 ask_priority(client_id) 를 "
+                     "한 번 부르고 그 응답의 note 를 따른다. 부르지 않는 때: 고르신 물건 확인 질문(confirm_phrase)을 하는 답, "
+                     "'똑같은 거', '또 사고 싶어'처럼 같은 물건을 다시 사려는 부탁, '제일 싼 걸로'처럼 부탁에 기준이 이미 있을 때(이번에만 priority='price' 로 찾는다), "
+                     "링크 확인, 고른 것 알려 주기, 고르신 물건 목록, 인사.")
+# 12/22 15:20 실사용: "건전지 찾아줘"에 크기·개수·기준을 한 번에 물었고, 바로가기만 누르시자 크기를 모른 채 찾아 AA+AAA 섞인
+# 세트가 1번으로 나갔다. 기준 질문은 혼자 묻고, 꼭 필요한 답(NEED_FIRST)은 그다음 턴에 찾기 전에 묻는다.
+# 12/22 15:44 의뢰인: 건전지뿐 아니라 모든 물건을 이 방식으로. 물건 목록이 아니라 판단 기준과 묻는 법으로 적고, resolve_client 응답에도 싣는다(need_note).
+NEED_FIRST = ("어떤 물건이든 찾기 전에 '이걸 모르고 사면 안 맞거나 못 쓰게 되는 것'이 있는지 본다. 예: 건전지·전구의 크기, 프린터 잉크·필터·부품이 "
+              "들어갈 기계 이름, 기저귀·옷·신발 사이즈, 휴대폰 케이스의 기종. 그것이 대화·사진·프로필에 없으면 검색하지 않고 그것부터 묻는다. "
+              "묻는 법: 전문 용어나 숫자만 묻지 않고, 눈으로 보거나 쓰는 곳으로 구별되는 보기를 2~4개 드리고 규격 이름은 괄호에 넣는다"
+              "(예: '리모컨에 들어가는 가는 것(AAA), 그보다 조금 굵은 것(AA)'). 보기로 나눌 수 없으면 어디를 보면 되는지 알려 드리거나 "
+              "사진을 부탁한다(예: '프린터에 적힌 이름을 알려 주시거나 사진을 찍어 보내 주세요'). 확실하지 않은 규격은 보기로 지어내지 않는다. "
+              "사진으로 부탁하신 물건에는 이 질문을 더하지 않는다: 사진에서 읽은 값으로 하는 확인 질문 하나(SKILL 1-a·1-c)로 끝낸다. "
+              "휴지·세제·국수처럼 어느 것을 사도 쓸 수 있는 물건은 묻지 않고 바로 찾는다. "
+              "함께 물을 것이 있으면 그 메시지에 모은다. 답에 그 규격이 빠졌으면 그것만 한 번 더 묻는다. 모른다거나 아무거나 괜찮다고 하시면 넓게 찾는다. "
+              "개수·예산·색처럼 몰라도 찾을 수 있는 것만 빠졌으면 묻지 않고 바로 찾는다.")
+ASK_PRIORITY_NOTE = (f"이번 답은 '{PRIORITY_QUESTION}' 이 질문 하나만 글자 그대로 묻는다. 이번 턴에는 검색하지 않는다. "
+                     "크기·개수·사이즈·사진 확인 같은 다른 질문은 섞지 않는다(바로가기를 누르시면 다른 질문에는 답하실 수 없다). 그 질문은 이 답을 받은 다음 턴에 한다. "
+                     "사진으로 부탁하셨으면 무엇으로 보이는지(이름·특징)를 질문 위에 한 줄로 쓰되 묻지 않는다. "
+                     "답('똑같은 게 중요해요' / '싼 게 중요해요' 또는 같은 뜻의 말)을 받으면 save_client_profile(priority='same' / 'price') 로 저장하고, "
+                     "그 응답의 next_step 을 따른다. 답이 분명하지 않으면 저장하지 않고 "
+                     "평소대로 찾는다. 다시 묻지 않는다. 앞 부탁이 대화에 없으면 저장하고 '어떤 물건을 찾아 드릴까요?'라고 묻는다.")
+PRIORITY_SAVED_NEXT = ("기준을 저장했다. 저장했다는 말만 하지 않는다. 앞에 부탁하신 물건이 있으면 이어서 한다. " + NEED_FIRST +
+                       " 사진으로 부탁하셨는데 물건 확인이 필요하면(SKILL 1-a·1-c) 그 확인을 지금 한다. 물을 것이 없으면 바로 그 기준으로 찾아 드린다.")
+PRIORITY_NOTE = ("고르는 기준(priority)은 same(똑같은 게 중요) / price(싼 게 중요)이다. '이번엔 싼 걸로', '제일 싼 걸로 찾아줘'처럼 이번 부탁에만 "
+                 "하신 말이면 저장하지 않고 이번에만 coupang_search·coupang_search_link 의 priority 에 'price' 를 넣고 "
+                 "웹 후보도 싼 순서로 둔다. '똑같은 거', '또 사고 싶어'라고 하신 부탁은 이번에만 priority='same' 이다. '앞으로', '항상', '이제부터' 같은 말이 있거나 "
+                 "'싼 게 중요해요', '똑같은 게 중요해요'라고 하시면 save_client_profile(priority=…) 로 바꾼다. 바꾸기만 하신 말이면 한 줄로 답한다: "
+                 "price → '네, 앞으로 싼 것부터 찾아 드릴게요.' / same → '네, 앞으로 똑같은 것부터 찾아 드릴게요.'")
+NO_LOWEST_CLAIM = "'최저가', '제일 싸요', '가장 싼'이라고 말하지 않는다(모든 가게를 본 것이 아니고 배송비를 모를 수 있다)."
+PRICE_FIRST_NOTE = ("이분은 싼 게 중요하다(priority=price). 웹 후보는 국내 후보 중 배송비를 더한 값(배송비를 모르면 보인 값)이 싼 순서로 둔다. "
+                    "네이버·공식몰을 앞에 두는 순서보다 이 순서가 먼저다. 개수가 다르면 1개 값으로 견준다. " + NO_LOWEST_CLAIM)
+PRICE_COUPANG_NOTE = ("priority=price 이므로 coupang_search·coupang_search_link 에 priority='price' 를 넣는다. 쿠팡 상품 후보가 있어도 "
+                      "쿠팡 검색 버튼을 링크 줄 맨 앞에 드린다(그 응답의 rules).")
+
+
 def _place_rules(profile: dict[str, Any] | None) -> list[str]:
     rules = []
+    price = bool(profile) and profile["preferences"]["priority"] == "price"
     mode = profiles.effective_shop_mode(profile)   # 프로필이 없으면(처음 온 분) ""
     enabled = coupang_partners.is_enabled()
     if mode == "coupang_only":
@@ -115,10 +158,15 @@ def _place_rules(profile: dict[str, Any] | None) -> list[str]:
             rules.append(COUPANG_PLUS_NOTE)
     elif mode == "" and enabled:                    # 꺼져 있으면 지금처럼 쿠팡 규칙 없음(웹 검색만)
         rules += [COUPANG_SEARCH_FIRST_NOTE, COUPANG_UNSET_NOTE]
-    if mode != "coupang_only" and profiles.has_naver(profile):   # 쿠팡만이면 웹 검색을 하지 않으니 네이버 규칙도 없다
-        rules.append(NAVER_FIRST_NOTE)
+    if mode != "coupang_only" and not price and profiles.has_naver(profile):   # 쿠팡만이면 웹 검색을 하지 않으니 네이버 규칙도 없다
+        rules.append(NAVER_FIRST_NOTE)                                         # 싼 게 중요하면 네이버보다 값 순서가 먼저다
     if mode in ("coupang_only", "coupang_plus", "") and enabled:
         rules.append(SHOP_MODE_NOTE)
+    if price:
+        if mode != "coupang_only":
+            rules.append(PRICE_FIRST_NOTE)
+        if mode != "no_coupang" and enabled:
+            rules.append(PRICE_COUPANG_NOTE)
     return rules
 
 
@@ -140,6 +188,9 @@ def _with_place_rules(out: dict[str, Any], profile: dict[str, Any] | None) -> di
         out["place_rules"] = rules
     if profile:
         out["shop_mode"] = profiles.effective_shop_mode(profile)   # 저장값, 없으면 places 로 판정한 값
+        prefs = profile["preferences"]
+        out["priority"] = prefs["priority"]
+        out["priority_note"] = PRIORITY_NOTE if prefs["priority"] or prefs["priority_asked_on"] else ASK_PRIORITY_NEXT
     items = (profile or {}).get("items") or []
     if any(it.get("status") == "chosen" for it in items):
         out["confirm_note"] = CONFIRM_NOTE
@@ -159,12 +210,14 @@ def resolve_client(channel: str, channel_user_id: str) -> dict[str, Any]:
     confirm_note 가 있으면 따른다(확인 질문은 바로 그 문장으로 시작한다). found_note 가 있으면 따른다(found 로는 묻지 않는다).
     확인받은 chosen item 에 url 이 있으면 다시 검색하지 않고 그 주소를 드린다(seen_price_krw 는 그 날짜에 본 가격).
     쿠팡 chosen(url 없음)은 다시 검색한다.
+    priority: 고르는 기준("same" 똑같은 게 중요 | "price" 싼 게 중요 | "" 모름). priority_note 를 따른다(찾기 전에 한 번 묻기, 말로 바꾸기).
+    need_note: 물건을 찾아 달라는 부탁이면 찾기 전에 따른다(모르면 못 쓰게 되는 것만 먼저, 쉬운 보기로 묻기).
     place_rules 가 있으면 후보를 드리는 답에서 반드시 따른다. items_omitted 는 빼고 돌려준 오래된 found 건수.
     found=false 면 처음 온 분이다."""
     cid = profiles.resolve_client_id(channel, channel_user_id)
     view, omitted = _view_response(cid)
-    return _with_place_rules({"found": cid is not None, "client_id": cid, "profile": view, "items_omitted": omitted},
-                             view)
+    return _with_place_rules({"found": cid is not None, "client_id": cid, "profile": view, "items_omitted": omitted,
+                              "need_note": NEED_FIRST}, view)
 
 
 @mcp.tool()
@@ -183,7 +236,7 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
                         dislikes: list[str] | None = None, brands_avoid: list[str] | None = None,
                         price_sensitivity: str = "", notes: list[str] | None = None,
                         payment_places: list[str] | None = None, payment_by: str = "",
-                        payment_place: str = "", shop_mode: str = "") -> dict[str, Any]:
+                        payment_place: str = "", shop_mode: str = "", priority: str = "") -> dict[str, Any]:
     """프로필을 저장하거나 고친다(같은 사용자면 합친다). 정해진 필드만 받는다. 다른 키는 만들지 않는다.
     channel="kakao", channel_user_id=<[channel=kakao user_id=...] 의 user_id> 는 필수.
     display_name: 부를 호칭(예: 어머니). top_size/bottom_size: 예 "55", "M". shoe_size_mm: 예 "235".
@@ -193,6 +246,8 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
     payment_by: "self"(본인) | "family"(다른 가족).
     shop_mode: 쇼핑 방식 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")의 답. "coupang_only"(쿠팡에서만) |
     "coupang_plus"(다른 데서도) | "no_coupang"("쿠팡 안 써요" 같은 답). 저장한 뒤 다시 검색하지 않고 한 줄로 답한다(ask_payment_note).
+    priority: 고르는 기준. "same"(똑같은 게 중요해요) | "price"(싼 게 중요해요). ask_priority 질문의 답이거나 사용자가 바꾸자고 할 때.
+    저장한 뒤 next_step 을 따른다(꼭 필요한 규격이 비어 있으면 그것부터 묻고, 아니면 앞에 부탁하신 물건을 바로 찾는다).
     payment_by 는 묻지 않는다. 사용자가 먼저 말할 때만 저장한다. 나중에 "앞으로", "항상" 같은 말과 함께 바꾸시면 그때만 바꾼다.
     saved=false 면 저장되지 않은 것이다. 그때는 "기억해 둘게요"라고 말하지 않는다.
     결제 방식은 물어본 적이 있든 없든(asked_on), 사용자가 말하면 언제든 저장한다.
@@ -204,12 +259,39 @@ def save_client_profile(channel: str, channel_user_id: str, display_name: str = 
             shoe_size_mm=shoe_size_mm, height_cm=height_cm, body_notes=body_notes, delivery_region=delivery_region,
             likes=likes, dislikes=dislikes, brands_avoid=brands_avoid, price_sensitivity=price_sensitivity,
             notes=notes, payment_place=payment_place, payment_by=payment_by, payment_places=payment_places,
-            shop_mode=shop_mode)
+            shop_mode=shop_mode, priority=priority)
     except ValueError as e:
         return {"saved": False, "error": str(e)}
     view, _ = profiles.agent_view(profile)
-    return _with_place_rules({"saved": True, "created": created, "client_id": profile["client_id"], "profile": view},
-                             view)
+    out = {"saved": True, "created": created, "client_id": profile["client_id"], "profile": view}
+    if str(priority or "").strip():
+        out["next_step"] = PRIORITY_SAVED_NEXT
+    return _with_place_rules(out, view)
+
+
+_priority_log = logging.getLogger("hyojason.ask_priority")
+if not _priority_log.handlers:
+    _ph = logging.StreamHandler(sys.stderr)
+    _ph.setFormatter(logging.Formatter("%(message)s"))
+    _priority_log.addHandler(_ph)
+    _priority_log.setLevel(logging.INFO)
+    _priority_log.propagate = False
+
+
+@mcp.tool()
+def ask_priority(client_id: str) -> dict[str, Any]:
+    """고르는 기준(똑같은 것 / 싼 것)을 이번 답에서 물어도 되는지 정한다. resolve_client·save_client_profile 의 priority_note 가
+    부르라고 할 때만, 물건을 찾기 전에 한 번 부른다. client_id 는 그 도구가 준 값.
+    도구가 평생 한 번만 ask=true 를 준다. true 면 note 대로 question 을 묻고 이번 턴에는 검색하지 않는다. 다른 질문과 섞지 않는다. false 면 기준을 묻지 않는다."""
+    try:
+        ask, priority = profiles.ask_priority(client_id)
+    except ValueError as e:
+        _priority_log.info("path=ask_priority outcome=no_profile")
+        return {"ask": False, "priority": "", "note": f"{e}. 이번에는 묻지 않고 찾는다."}
+    _priority_log.info("path=ask_priority outcome=%s", "ask" if ask else "skip")
+    if ask:
+        return {"ask": True, "question": PRIORITY_QUESTION, "note": ASK_PRIORITY_NOTE}
+    return {"ask": False, "priority": priority, "note": "기준은 묻지 않는다. " + NEED_FIRST + " " + PRIORITY_NOTE}
 
 
 # 답 쓰는 순서(사용자 결정, 2026-11-26). 실사용: 상품 답을 쓴 뒤 record_item 을 여러 번 부르고 마지막에 영어 작업 보고를
@@ -436,6 +518,34 @@ COUPANG_ONLY_RULES = [
 ]
 
 
+# 싼 게 중요한 분(priority=price, 2026-12-22 의뢰인 결정). 쿠팡 상품 후보가 있어도 쿠팡 검색 버튼을 맨 앞에 드려 직접 견주시게 한다.
+PRICE_LINK_LINE = "'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요."
+COUPANG_PRICE_RULES = [
+    "이분은 싼 게 중요하다(priority=price). 아래 규칙이 위의 '로켓을 앞에', '값보다 유통 경로가 먼저', '후보는 최대 3개', "
+    "'쿠팡 검색 버튼은 후보를 못 냈을 때만'보다 먼저다. 나머지 규칙(대가성 문구, 이름·옵션으로 거르기, 해외 판매 표시 빼기, 가격·배송 말, 기록)은 그대로다.",
+    "순서는 싼 것부터다. name 에 개수가 하나로 적혀 있으면 1개 값으로 견준다(예: 10개 9,900원은 1개에 약 990원). 사용자가 개수를 "
+    "말했으면 그 개수에 맞는 것끼리만 견준다. 1개 값으로 견줬으면 가격 뒤에 '(1개에 약 990원)'을 붙인다(정해진 덧붙임이다). "
+    "개수가 안 적혀 있으면 1개 값을 짐작하지 않는다. 브랜드 물건인데 로켓배송이 아니면 '판매자와 배송을 들어가서 확인해 주세요'를 붙인다.",
+    "쿠팡 상품 후보는 최대 2개(버튼은 쿠팡 검색 버튼과 합쳐 3개까지). 후보를 정하면 coupang_search_link(priority='price')를 "
+    "한 번 불러 쿠팡 검색 버튼을 링크 줄 맨 앞에 드린다.",
+    NO_LOWEST_CLAIM,
+]
+COUPANG_PRICE_LINK_RULES = [
+    "이분은 싼 게 중요하다(priority=price). 쿠팡 상품 후보를 낸 답이면 아래 두 규칙이 위의 안내 문장·'버튼은 하나'·'기록하지 않는다' 규칙보다 "
+    "먼저다. 쿠팡 상품 후보를 못 낸 답이면 위 규칙 그대로 한다.",
+    f"쿠팡 상품 후보가 있는 답: 안내는 \"{PRICE_LINK_LINE}\" 한 문장으로 하고 후보 줄 앞에 둔다. '딱 맞는 걸 제가 짚지 못했어요'는 쓰지 않는다.",
+    "쿠팡 상품 후보가 있는 답의 링크 줄: 맨 앞에 번호 없이 '쿠팡 검색: url', 그 아래 '1번 쿠팡: url', '2번 쿠팡: url'. 모두 합쳐 3개까지. "
+    "기록은 쿠팡 상품 후보를 드린 답의 규칙대로 record_item 한 번.",
+    NO_LOWEST_CLAIM,
+]
+PRICE_LINK_UNAVAILABLE = (" 단, 이미 고른 쿠팡 상품 후보가 있으면 그 후보를 쿠팡 검색 버튼 없이 그대로 드린다(첫 줄 대가성 문구 포함). "
+                          "이때 쿠팡 앱 검색어 줄은 드리지 않는다.")
+
+
+def _is_price(priority: str) -> bool:
+    return str(priority or "").strip() == "price"
+
+
 def _is_only(shop_mode: str) -> bool:
     return str(shop_mode or "").strip() == "coupang_only"
 
@@ -479,11 +589,12 @@ def _group_products(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-async def coupang_search(keyword: str, attempt: int = 1, shop_mode: str = "") -> dict[str, Any]:
+async def coupang_search(keyword: str, attempt: int = 1, shop_mode: str = "", priority: str = "") -> dict[str, Any]:
     """쿠팡 파트너스 검색. place_rules 가 coupang_search 를 먼저 부르라고 할 때만 쓴다(주로 사는 곳에 쿠팡이 있는 분).
     한 물건에 최대 3번. attempt 는 이번 물건에서 몇 번째 부르는지(1·2·3).
     shop_mode: resolve_client 가 준 shop_mode("coupang_only" | "coupang_plus"). 이번 요청에만 다르게 하라고 하시면 그 값.
     비우면 coupang_plus 로 본다. 쿠팡만이면 웹 검색 없는 규칙이 실린다.
+    priority: resolve_client 가 준 priority("same" | "price"). 이번 부탁에만 싼 것을 찾아 달라고 하시면 "price". price 면 싼 순서 규칙이 실린다.
     keyword 순서: ① 브랜드 + 사용자가 말한 특징을 말 그대로(예: '메구리즘 유자향') ② 브랜드를 빼고 종류 + 특징
     ③ 브랜드만. 용량·색·유통 관련 말(정품, 공식, 유통사 이름)은 넣지 않는다.
     반환 status: "ok"(products 있음, disclosure·rules 를 따르고 맞는 것이 없으면 next_if_no_match) |
@@ -511,25 +622,29 @@ async def coupang_search(keyword: str, attempt: int = 1, shop_mode: str = "") ->
         return {"status": "empty", "keyword": kw, "attempt": attempt, "products": [],
                 "next_step": _no_match_next(attempt, shop_mode)}
     return {"status": "ok", "keyword": kw, "attempt": attempt, "products": _group_products(r["rows"]),
-            "disclosure": coupang_partners.DISCLOSURE, "rules": COUPANG_RULES + (COUPANG_ONLY_RULES if only else []),
+            "disclosure": coupang_partners.DISCLOSURE, "rules": (COUPANG_RULES + (COUPANG_ONLY_RULES if only else [])
+                                                                + (COUPANG_PRICE_RULES if _is_price(priority) else [])),
             "next_if_no_match": _no_match_next(attempt, shop_mode)}
 
 
 @mcp.tool()
-async def coupang_search_link(keyword: str, shop_mode: str = "") -> dict[str, Any]:
-    """쿠팡 검색 화면으로 가는 파트너스 주소(쿠팡 검색 버튼). 쿠팡 상품 후보를 하나도 내지 못한 답에서 한 번만 부른다
-    (coupang_search 의 rules·next_step 이 알려 준다). keyword 는 브랜드 + 사용자가 말한 특징(용량·색·유통 관련 말 제외).
+async def coupang_search_link(keyword: str, shop_mode: str = "", priority: str = "") -> dict[str, Any]:
+    """쿠팡 검색 화면으로 가는 파트너스 주소(쿠팡 검색 버튼). 쿠팡 상품 후보를 하나도 내지 못한 답에서, 또는
+    싼 게 중요한 분(priority="price")의 답에서 한 번만 부른다(coupang_search 의 rules·next_step 이 알려 준다). keyword 는 브랜드 + 사용자가 말한 특징(용량·색·유통 관련 말 제외).
     반환 status: "ok"(url, disclosure, rules 를 따른다) | "unavailable"(버튼 없이 넘어간다. 사용자에게 말하지 않는다).
     shop_mode: coupang_search 와 같은 값. "coupang_only" 면 버튼 하나뿐(웹 검색 없음), 그 밖은 쿠팡 검색 버튼이 맨 앞.
+    priority: coupang_search 와 같은 값. "price" 면 쿠팡 상품 후보와 함께 드리는 규칙이 실린다.
     url 은 글자 하나 바꾸지 않고 '쿠팡 검색: url' 로 쓴다(자리는 rules). 기록(record_item)하지 않는다."""
-    only = _is_only(shop_mode)
+    only, price = _is_only(shop_mode), _is_price(priority)
     kw = _SPACES.sub(" ", keyword or "").strip()
     r = await coupang_partners.search_link(kw) if kw else {"status": "unavailable"}
     if r["status"] != "ok":
         return {"status": "unavailable",
-                "next_step": COUPANG_LINK_ONLY_UNAVAILABLE_NEXT if only else COUPANG_LINK_UNAVAILABLE_NEXT}
+                "next_step": ((COUPANG_LINK_ONLY_UNAVAILABLE_NEXT if only else COUPANG_LINK_UNAVAILABLE_NEXT)
+                              + (PRICE_LINK_UNAVAILABLE if price else ""))}
     return {"status": "ok", "url": r["url"], "disclosure": coupang_partners.DISCLOSURE,
-            "rules": COUPANG_LINK_ONLY_RULES if only else COUPANG_LINK_RULES}
+            "rules": ((COUPANG_LINK_ONLY_RULES if only else COUPANG_LINK_RULES)
+                      + (COUPANG_PRICE_LINK_RULES if price else []))}
 
 
 # ---------- 고르신 물건 목록(list_chosen, 2026-12-02 의뢰인 결정) ----------

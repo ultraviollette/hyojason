@@ -16,6 +16,8 @@
   shop_mode 가 비어 있으면 places 로 판정한다(effective_shop_mode). 판정 값은 파일에 쓰지 않는다.
   결제 질문은 평생 한 번만: record_item(found) 이 정하고 asked_on 을 채운다(스킬 글에 맡기지 않음).
   다른 사람에게 연락하는 칸은 없다.
+- preferences.priority: 고르는 기준(same 똑같은 게 중요 | price 싼 게 중요 | "" 모름)과 물어본 날(priority_asked_on).
+  평생 한 번만 묻는다: ask_priority 가 정하고 priority_asked_on 을 채운다. 사용자가 말하면 언제든 바꾼다.
 - history: 예전 log_recommendation 의 자유 형식 기록. 읽기만 하고 더 쓰지 않는다.
 """
 from __future__ import annotations
@@ -44,6 +46,8 @@ ITEM_MATCHES = ("same", "similar", "")
 PAYMENT_BY = ("self", "family")          # self: 본인, family: 다른 가족
 # 쇼핑 방식(의뢰인 결정, 2026-11-27). 쿠팡을 주로 쓰는지는 추측하지 않고 결제 질문에서 직접 고르게 한다.
 SHOP_MODES = ("coupang_only", "coupang_plus", "no_coupang")
+# 고르는 기준(의뢰인 결정, 2026-12-22). 12/21 아버지 시험: 어머니는 똑같은 것을, 아버지는 더 싼 것을 원하셨다.
+PRIORITIES = ("same", "price")
 MAX_ITEMS = 50                           # 넘으면 오래된 found 부터 지우고 chosen 은 끝까지 남긴다
 RECENT_FOUND_IN_VIEW = 10                # resolve_client 에는 chosen 전부 + 최근 found 10건만
 MAX_TEXT = 80
@@ -67,7 +71,8 @@ def empty_profile() -> dict[str, Any]:
         "tone": "elder-polite",
         "channels": {"kakao_user_id": "", "telegram_chat_id": ""},
         "body": {"top_size": "", "bottom_size": "", "shoe_size_mm": "", "height_cm": "", "notes": ""},
-        "preferences": {"likes": [], "dislikes": [], "brands_ok": [], "brands_avoid": [], "price_sensitivity": "medium"},
+        "preferences": {"likes": [], "dislikes": [], "brands_ok": [], "brands_avoid": [], "price_sensitivity": "medium",
+                        "priority": "", "priority_asked_on": ""},
         "shopping_rules": {"default_deadline_days": None, "allow_overseas_when_no_deadline": True,
                            "max_candidates": 3},
         "delivery": {"region": ""},
@@ -181,6 +186,12 @@ def standardize(raw: dict[str, Any], stem: str = "") -> tuple[dict[str, Any], li
             p["preferences"][k] = _as_list(prefs.pop(k, None))
         if prefs.get("price_sensitivity"):
             p["preferences"]["price_sensitivity"] = _str(prefs.pop("price_sensitivity"))
+        priority = _str(prefs.pop("priority", "")).strip()
+        if priority in PRIORITIES:
+            p["preferences"]["priority"] = priority
+        elif priority:
+            note("preferences.priority", priority)
+        p["preferences"]["priority_asked_on"] = _str(prefs.pop("priority_asked_on", "")).strip()
         for k, v in prefs.items():
             note(f"preferences.{k}", v)
     elif prefs:
@@ -446,6 +457,20 @@ def record_item(client_id: str, *, status: str, name: str, brand: str = "", opti
     return item, ask_payment, True
 
 
+def ask_priority(client_id: str, today: str | None = None) -> tuple[bool, str]:
+    """고르는 기준을 물어도 되는지. 반환: (물을지, 지금 기준). 기준을 모르고 한 번도 묻지 않았을 때만 True 이고,
+    그 순간 priority_asked_on 에 한국 날짜를 채운다(record_item 의 asked_on 과 같은 방식, 평생 한 번)."""
+    cur = get_profile(client_id)
+    if cur is None:
+        raise ValueError("프로필이 없어요. 먼저 resolve_client / save_client_profile 로 확인하세요")
+    prefs = cur["preferences"]
+    if prefs["priority"] or prefs["priority_asked_on"]:
+        return False, prefs["priority"]
+    prefs["priority_asked_on"] = today or datetime.now(KST).date().isoformat()
+    _write(cur)
+    return True, ""
+
+
 def _what(item: dict[str, Any]) -> str:
     return " ".join(x for x in (item.get("brand", ""), item.get("name", ""), *(item.get("options") or {}).values()) if x)
 
@@ -640,7 +665,7 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
                    brands_avoid: list[str] | None = None, price_sensitivity: str = "",
                    notes: list[str] | None = None, payment_place: str = "",
                    payment_by: str = "", payment_places: list[str] | None = None,
-                   shop_mode: str = "") -> tuple[dict[str, Any], bool]:
+                   shop_mode: str = "", priority: str = "") -> tuple[dict[str, Any], bool]:
     """정해진 필드만 저장한다. 빈 값은 기존 값을 지우지 않고, 목록은 합친다. 반환: (프로필, 새로 만들었는지)
     payment_places(주로 사는 곳 여러 곳)는 합치지 않고 바꾼다: 사용자가 한 번에 말한 곳들이 지금의 답이다.
     payment_place(옛 한 줄 형식, "쿠팡, 네이버")도 받아 나눠 넣는다."""
@@ -655,6 +680,9 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
     if shop_mode and shop_mode not in SHOP_MODES:
         raise ValueError(f"shop_mode 는 {SHOP_MODES} 중 하나여야 해요 "
                          "(coupang_only: 쿠팡만, coupang_plus: 쿠팡과 다른 가게도, no_coupang: 쿠팡 안 씀)")
+    priority = str(priority or "").strip()
+    if priority and priority not in PRIORITIES:
+        raise ValueError(f"priority 는 {PRIORITIES} 중 하나여야 해요 (same: 똑같은 게 중요, price: 싼 게 중요)")
     places = _merge_list(_as_list(payment_places), _as_list(payment_place))
     if len(places) > MAX_PLACES:
         raise ValueError(f"payment_places 는 {MAX_PLACES}곳까지예요")
@@ -672,6 +700,7 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
                         (("body", "height_cm"), height_cm), (("body", "notes"), body_notes),
                         (("delivery", "region"), delivery_region),
                         (("preferences", "price_sensitivity"), price_sensitivity),
+                        (("preferences", "priority"), priority),
                         (("payment", "by"), payment_by), (("payment", "shop_mode"), shop_mode)):
         if str(value or "").strip():
             target = p

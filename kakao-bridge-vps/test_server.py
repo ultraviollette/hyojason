@@ -721,7 +721,8 @@ def test_shape_log_keeps_only_the_shape(caplog, tmp_path) -> None:
     assert f"len={len(SECRET_UTTERANCE)}" in line
     assert line.endswith("shape=aaaaa://aaaa.aaaaaaaa.aaa/aa/aa9/aaaaaaaaaaa999.aaa?aaa=aa_가가_가가_x")
     for leaked in ("kakaocdn", "SecretToken", "123", "Zz", "사진", "USERSECRET", "😀"):
-        assert leaked not in caplog.text, leaked        # 실제 글자·주소·ID 는 로그에 없다
+        # 로그 내용만 본다(caplog.text 에는 "server.py:1233" 같은 코드 줄 번호가 있어 "123"에 걸렸다)
+        assert all(leaked not in r.getMessage() for r in caplog.records), leaked   # 실제 글자·주소·ID 는 로그에 없다
 
 
 def test_shape_log_only_for_photo_messages(caplog, tmp_path) -> None:
@@ -1098,6 +1099,31 @@ def test_shop_mode_question_gets_its_own_quick_replies_only() -> None:
     assert _quick_labels(body) == ["쿠팡에서만", "다른 데서도", "쿠팡 안 써요"]
     assert all(q["messageText"] == q["label"] and q["action"] == "message" for q in body["template"]["quickReplies"])
     assert len(_buttons(body)) == 2                                                     # 상품 버튼은 그대로
+
+
+def test_priority_question_gets_two_quick_replies_and_is_always_sent() -> None:
+    """12/22: 고르는 기준 질문. 평생 한 번만 물으므로 처리 중 새 메시지가 와도 보낸다. 다른 질문이 섞이면 바로가기를 붙이지 않는다."""
+    q = "똑같은 게 중요하세요, 싼 게 중요하세요?"
+    for text in (q, f"노란 바늘이 있는 흰색 탁상시계로 보여요.\n{q}"):
+        body = kakao_reply_body(text)
+        assert _quick_labels(body) == ["똑같은 게 중요해요", "싼 게 중요해요"]
+        assert all(x["messageText"] == x["label"] and len(x["label"]) <= QUICK_LABEL_MAX
+                   for x in body["template"]["quickReplies"])
+        assert not is_question_reply(text)
+    mixed = f"어떤 건전지세요? 크기를 알려 주세요.\n몇 개 들이로 필요하세요?\n{q}"
+    assert "quickReplies" not in kakao_reply_body(mixed)["template"] and not is_question_reply(mixed)
+    assert ack_text("싼 게 중요해요") == QUICK_ACK                       # 누르면 바로 찾는다
+
+
+def test_price_first_answer_keeps_search_button_first() -> None:
+    """12/22: 싼 게 중요한 분의 답: 쿠팡 검색 버튼 → 쿠팡 상품 후보 둘."""
+    text = ("'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
+            "1) 가 쌀소면 · 10개 · 지금 약 9,900원(1개에 약 990원)\n2) 나 쌀소면 · 3개 · 지금 약 4,500원(1개에 약 1,500원)\n\n"
+            "쿠팡 검색: https://link.coupang.com/a/abc\n"
+            "1번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=1\n2번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=2")
+    body = kakao_reply_body(text)
+    assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 쿠팡에서 보기", "2번 쿠팡에서 보기"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
 
 
 def test_no_quick_replies_for_unnumbered_links() -> None:
@@ -1571,3 +1597,52 @@ def test_howto_log_has_kind_only_and_works_without_callback(caplog) -> None:
     assert h.calls == [] and h.callbacks == []
     for leaked in ("사용", "어떻게"):
         assert leaked not in caplog.text
+
+
+# ---------- 답 앞의 혼잣말 빼기(12/22) ----------
+from server import FAIL_MSG, HOWTO_MSG, ask_hermes, strip_self_talk  # noqa: E402
+
+ASK_SIZE = "AA(손가락 굵기)인가요, AAA(그보다 가는 것)인가요? 아니면 동전처럼 둥글고 납작한 건가요?"
+
+
+@pytest.mark.parametrize("raw,want", [
+    (f"건전지 크기를 먼저 물어야 한다.\n\n{ASK_SIZE}", ASK_SIZE),                                        # 15:38 실화면
+    (f"건전지는 크기가 틀리면 못 써요. 크기를 먼저 물어야 해요.\n\n건전지 {ASK_SIZE}",
+     f"건전지는 크기가 틀리면 못 써요.\n\n건전지 {ASK_SIZE}"),                                             # 15:30 실화면: 이유는 남긴다
+    (f"크기를 먼저 물어야 한다. {ASK_SIZE}", ASK_SIZE),                                                    # 한 줄로 이어진 경우
+    (f"기준을 저장했다. 이제 크기를 묻는다.\n{ASK_SIZE}", ASK_SIZE),
+])
+def test_self_talk_before_question_is_removed(raw, want) -> None:
+    assert strip_self_talk(raw)[0] == want
+
+
+@pytest.mark.parametrize("text", [
+    ASK_SIZE, f"건전지는 크기가 틀리면 못 써요.\n{ASK_SIZE}", "똑같은 게 중요하세요, 싼 게 중요하세요?",
+    "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.", "제가 찾는 방법으로는 못 찾았어요.",
+    "안녕하세요, 효자손이에요. 사고 싶은 물건의 사진이나 이름을 보내 주시면 찾아 드릴게요. 결제는 직접 하셔야 해요.",
+    "옵션은 들어가서 확인하셔야 해요.", "크기를 먼저 물어야 한다.",                                          # 이것뿐이면 빈 답이 되므로 그대로
+    f"찾았어요.\n1) 오늘도 걷는다. · 1권 · 지금 약 9,900원\n   무료배송\n1번 11번가: {P1}",                   # 후보 줄부터는 건드리지 않는다
+    REPORT_REPLY, REORDER_REPLY, CHOSEN_TEXT, FAIL_MSG, HOWTO_MSG, "",
+])
+def test_normal_replies_are_untouched(text) -> None:
+    assert strip_self_talk(text) == (text, 0)
+
+
+def test_all_known_candidate_replies_are_untouched() -> None:
+    for text in (_cand_reply(1), _cand_reply(2), _cand_reply(3),
+                 f"{DISCLOSURE}\n'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
+                 "1) 가 쌀소면 · 10개 · 지금 약 9,900원\n\n쿠팡 검색: https://link.coupang.com/a/abc"):
+        assert strip_self_talk(text) == (text, 0)
+
+
+def test_self_talk_is_removed_from_hermes_reply_and_log_has_no_text(caplog) -> None:
+    async def run() -> str:
+        async def handler(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"output": [{"type": "message", "content": [
+                {"type": "output_text", "text": f"건전지 크기를 먼저 물어야 한다.\n\n{ASK_SIZE}"}]}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await ask_hermes(Settings(hermes_api_url=HERMES, **FAST), client, "u", "싼 게 중요해요", [], "c")
+
+    with caplog.at_level("INFO"):
+        assert asyncio.run(run()) == ASK_SIZE
+    assert "path=self_talk removed=1" in caplog.text and "물어야" not in caplog.text

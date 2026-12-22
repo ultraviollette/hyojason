@@ -120,7 +120,10 @@ async def ask_hermes(s: Settings, client: httpx.AsyncClient, kakao_user_id: str,
     data = r.json()
     if Path(s.hermes_shape_flag).expanduser().exists():
         log.info(hermes_shape_line(data))
-    return extract_text(data) or EMPTY_MSG
+    reply, removed = strip_self_talk(extract_text(data))
+    if removed:                      # 문장 내용은 남기지 않는다
+        log.info("path=self_talk removed=%d", removed)
+    return reply or EMPTY_MSG
 
 
 # ---------- Hermes 응답 모양 로그 (디버그, 기본 꺼짐) ----------
@@ -184,6 +187,44 @@ def is_non_user_reply(text: str) -> bool:
         return False
     ratio = h / total
     return ratio < NON_USER_HANGUL_MAX or (ratio < NON_USER_MARK_HANGUL_MAX and bool(_NON_USER_MARKS.search(text)))
+
+
+# ---------- 답 앞의 혼잣말 빼기 ----------
+# 12/22 실사용: 질문 앞에 "크기를 먼저 물어야 해요."(aef4ff4), "건전지 크기를 먼저 물어야 한다."(f1fb3f6)가 나갔다. 프롬프트로는 막히지 않았다.
+# Hermes 0.19.0 소스(gateway/platforms/api_server.py 의 _extract_output_items)를 보면 응답의 글은 마지막 답 하나뿐이라,
+# 도구를 부르기 전의 글이 붙은 것이 아니라 모델이 마지막 답 안에 쓴 말이다. 그래서 여기서 문장 단위로 뺀다.
+# 빼는 것: 첫 질문·후보 줄·주소가 나오기 전의 문장 중 (1) 해라체("…한다.")로 끝나는 것(효자손 답은 늘 해요체다),
+# (2) "물어야 해요"처럼 자기 할 일을 말하는 것. "건전지는 크기가 틀리면 못 써요."처럼 사용자에게 하는 이유는 그대로 둔다.
+_PLAIN_END = re.compile(r"(?<!니)다[.!]$")
+_SELF_TASK = re.compile(r"(물어|물어봐|여쭤|여쭤봐|검색해|저장해|호출해|불러)야\s*(해요|돼요|되어요|하겠어요|겠어요|합니다|됩니다)[.!]$")
+_SENTENCE_GAP = re.compile(r"(?<=[.!?？])[ \t]+")
+_BODY_START = re.compile(r"[?？]|https?://|^\s*\d+\s*[).번]", re.I)
+
+
+def strip_self_talk(text: str) -> tuple[str, int]:
+    """답 앞부분의 혼잣말 문장을 뺀다. 반환: (글, 뺀 문장 수). 뺄 것이 없거나 빼면 남는 글이 없으면 원문 그대로."""
+    lines, removed = (text or "").split("\n"), 0
+    for i, line in enumerate(lines):
+        kept, sentences = [], _SENTENCE_GAP.split(line)
+        stop = False
+        for j, sentence in enumerate(sentences):
+            if _BODY_START.search(sentence):
+                kept += sentences[j:]
+                stop = True
+                break
+            s = sentence.strip()
+            if _PLAIN_END.search(s) or _SELF_TASK.search(s):
+                removed += 1
+            else:
+                kept.append(sentence)
+        if len(kept) != len(sentences):
+            lines[i] = " ".join(kept)
+        if stop:
+            break
+    if not removed:
+        return text, 0
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return (out, removed) if out else (text, 0)
 
 
 def extract_text(data: Any) -> str:
@@ -444,6 +485,8 @@ QUICK_YES = "네, 그거요"
 QUICK_NEW = "새로 찾아줘"
 # 쇼핑 방식 질문("쿠팡에서만 사세요, 다른 데서도 사세요?")이 붙은 답의 바로가기(12/1 의뢰인 결정). 이 답에는 "N번으로 할게요"를 붙이지 않는다.
 QUICK_SHOP_MODES = ("쿠팡에서만", "다른 데서도", "쿠팡 안 써요")
+# 고르는 기준 질문("똑같은 게 중요하세요, 싼 게 중요하세요?")의 바로가기(12/22 의뢰인 결정). 누르면 그 기준으로 바로 찾으므로 즉시 응답은 QUICK_ACK.
+QUICK_PRIORITIES = ("똑같은 게 중요해요", "싼 게 중요해요")
 QUICK_MAX = 10
 QUICK_LABEL_MAX = 14
 # MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
@@ -465,7 +508,12 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더한다(카드 버튼 순서와 같게)
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
+    - 고르는 기준 질문만 있는 답: "똑같은 게 중요해요", "싼 게 중요해요"만. 다른 질문이 섞였으면 붙이지 않는다
+      (12/22 실사용: 바로가기만 누르셔서 건전지 크기를 답하지 못하셨다. 글로 모두 답하시게 한다)
     - 그 밖의 답: 붙이지 않는다"""
+    if PRIORITY_QUESTION_MARK in text:
+        alone = text.count("?") + text.count("？") == 1
+        return [_quick(x) for x in QUICK_PRIORITIES] if alone else []
     if PAYMENT_QUESTION_MARK in text:
         return [_quick(x) for x in QUICK_SHOP_MODES]
     body, links = split_links(text)
@@ -749,15 +797,17 @@ BRIDGE_NOTE = ("[브릿지 안내: 직전 당신의 답은 사용자에게 전�
 # 2026-11-27 문구 변경: "주로 어디서 사세요(쿠팡, 네이버 등)?" → "쿠팡에서만 사세요, 다른 데서도 사세요? …"
 # 12/1: 결제하는 사람 질문을 빼고 "쿠팡에서만 사세요, 다른 데서도 사세요?" 하나로. 표시는 그대로.
 PAYMENT_QUESTION_MARK = "쿠팡에서만 사세요"
+# MCP server.PRIORITY_QUESTION(고르는 기준 질문) 문구. 평생 한 번만 묻는 질문이라 이 답도 보내지 않기 대상에서 뺀다.
+PRIORITY_QUESTION_MARK = "싼 게 중요하세요"
 _ANY_URL = re.compile(r"https?://", re.I)
 _FAKE_NOTE = re.compile(r"\[\s*브릿지\s*안내")
 
 
 def is_question_reply(text: str) -> bool:
-    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 결제 질문이 아니다.
+    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 평생 한 번만 묻는 질문(결제·고르는 기준)이 아니다.
     원문 기준이라 차단 도메인 링크만 있던 답도 '후보가 있던 답'으로 본다(결제 질문 기회 asked_on 보호)."""
     return (not _ANY_URL.search(text) and ("?" in text or "？" in text)
-            and PAYMENT_QUESTION_MARK not in text)
+            and PAYMENT_QUESTION_MARK not in text and PRIORITY_QUESTION_MARK not in text)
 
 
 def is_links_only(text: str) -> bool:
@@ -821,7 +871,8 @@ RECALL_SAID_MAX = 4            # 요청 글로 남기는 사용자 메시지 수
 RECALL_SAID_CHARS = 200        # 메시지 하나의 글자 수 상한
 RECALL_NAME_CHARS = 100        # 후보 이름 줄 글자 수 상한
 _CANDIDATE_LINE = re.compile(r"^\s*([1-9])\)\s*(\S.*)$")   # 본문의 "1) 제품 이름 · 옵션 · 가격"
-_BUTTON_WORDS = {QUICK_OTHER, QUICK_COUPANG_CHOSEN, QUICK_YES, QUICK_NEW, QUICK_MY_CHOSEN, *QUICK_SHOP_MODES}
+_BUTTON_WORDS = {QUICK_OTHER, QUICK_COUPANG_CHOSEN, QUICK_YES, QUICK_NEW, QUICK_MY_CHOSEN, *QUICK_SHOP_MODES,
+                 *QUICK_PRIORITIES}
 
 IDLE_NOTE = ("[브릿지 안내: 마지막 대화 후 {ago} 지났다. 앞에서 드린 값·재고·링크는 지금과 다를 수 있으니 그대로 다시 쓰지 말고, "
              "필요하면 다시 찾는다. 다만 고르신 것을 기록하는 일(7-a)과 확인받은 지난 물건 다시 드리기(1-d)는 SKILL 대로 다시 찾지 않고 한다.]")
