@@ -480,6 +480,10 @@ def link_buttons(links: list[tuple[str, str | None]]) -> list[dict[str, str]]:
 # label 글자 수 제한은 문서에 없다(확인 필요). 버튼 이름 제한(14자)보다 짧게 쓴다.
 QUICK_CHOOSE = "{n}번으로 할게요"
 QUICK_OTHER = "다른 걸로 찾아줘"
+# 누르면 같은 물건을 이번에만 더 싼 것부터 다시 찾는다(12/22 의뢰인 결정). 이미 싼 순서로 드린 답(PRICE_SORTED_MARK)에는 붙이지 않는다.
+# 요청에 뜻을 더하는 말이라 _BUTTON_WORDS 에 넣지 않는다: 30분 뒤 "N번으로 할게요"를 누르셔도 싼 걸 찾으셨다는 것이 안내에 남는다.
+QUICK_CHEAPER = "더 싼 걸로 찾아줘"
+PRICE_SORTED_MARK = "쿠팡 검색 화면에서 다른 것도 비교"   # MCP server.PRICE_LINK_LINE 의 일부
 QUICK_COUPANG_CHOSEN = "쿠팡에서 골랐어요"
 QUICK_YES = "네, 그거요"
 QUICK_NEW = "새로 찾아줘"
@@ -506,7 +510,8 @@ def _quick(label: str) -> dict[str, str]:
 
 def quick_replies_for(text: str) -> list[dict[str, str]]:
     """답 내용을 보고 바로가기 버튼을 정한다. 에이전트 글은 바꾸지 않는다.
-    - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
+    - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘" + "더 싼 걸로 찾아줘"
+      (맨 뒤에 두어 원래 있던 바로가기의 자리를 바꾸지 않는다. 이미 싼 순서로 드린 답에는 "더 싼 걸로"를 붙이지 않는다)
     - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더한다(카드 버튼 순서와 같게)
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
@@ -534,6 +539,8 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     labels = ([QUICK_COUPANG_CHOSEN] if search else []) + [QUICK_CHOOSE.format(n=n) for n in numbers]
     if numbers:
         labels.append(QUICK_OTHER)
+        if PRICE_SORTED_MARK not in text:
+            labels.append(QUICK_CHEAPER)
     return [_quick(x) for x in labels[:QUICK_MAX]]
 
 
@@ -888,6 +895,8 @@ CHOOSE_NOTE = (_RECALL_HEAD + " 그 답의 {n}번 후보: {cand}. 이것을 바�
 COUPANG_CHOSEN_NOTE = (_RECALL_HEAD + " 그 답에는 '쿠팡에서 찾아보기' 버튼이 있었다. SKILL 7-a 대로 그때 사용자가 한 말로 쿠팡에서 고르신 것을 "
                        "기록한다. 다시 찾지 않는다.]")
 OTHER_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 다시 찾고, 이 후보들은 뺀다.]")
+CHEAPER_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 SKILL 7-a 의 '더 싼 걸로 찾아줘' 대로 다시 찾는다. "
+                "그때 값은 지금과 다를 수 있으니 그때 값과 견줘 더 싸다고 말하지 않는다.]")
 CONFIRM_NOTE = (_RECALL_HEAD + " 그 질문의 답으로 보고 SKILL 1단계 확인 질문 뒤 흐름(맞으면 1-d, 새로 찾으면 처음부터)을 따른다.]")
 COUPANG_ITEM_RULE = ("(쿠팡 상품 후보: 쿠팡 기록 규칙대로 name 은 그때 사용자가 한 말에서, seller=\"쿠팡\", "
                      "쿠팡 상품명·주소·가격은 기록하지 않는다)")
@@ -1030,7 +1039,7 @@ def recall_notes(recall: Recall, user_id: str, batch: list["Incoming"]) -> tuple
         notes.append(IDLE_NOTE.format(ago=ago_text(gap)))
         kinds.append("idle")
     word = next((m.text.strip() for m in reversed(batch)
-                 if _ACK_CHOOSE.match(m.text.strip()) or m.text.strip() in (QUICK_COUPANG_CHOSEN, QUICK_OTHER,
+                 if _ACK_CHOOSE.match(m.text.strip()) or m.text.strip() in (QUICK_COUPANG_CHOSEN, QUICK_OTHER, QUICK_CHEAPER,
                                                                              QUICK_YES, QUICK_NEW)), "")
     now = recall._now()
     if word in (QUICK_YES, QUICK_NEW):
@@ -1054,11 +1063,11 @@ def recall_notes(recall: Recall, user_id: str, batch: list["Incoming"]) -> tuple
     elif word == QUICK_COUPANG_CHOSEN:
         if a.coupang_search:
             note = COUPANG_CHOSEN_NOTE.format(**head)
-    else:                                  # 다른 걸로 찾아줘
+    else:                                  # 다른 걸로 찾아줘 / 더 싼 걸로 찾아줘
         cands = [f"{c.number}) {_cand_text(c)}" for c in a.candidates]
         if a.coupang_search:
             cands.append("쿠팡 검색 버튼")
-        note = OTHER_NOTE.format(**head, cands="; ".join(cands))
+        note = (CHEAPER_NOTE if word == QUICK_CHEAPER else OTHER_NOTE).format(**head, cands="; ".join(cands))
     if note:
         notes.append(note)
         kinds.append("last_candidates")

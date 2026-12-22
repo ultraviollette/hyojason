@@ -1,4 +1,7 @@
 """쓰면서 기준 알아 가기(2026-12-22 의뢰인 결정): 싼 걸로 찾아 고르신 날이 쌓이면 여쭤보고, 말없이 바꾸지 않는다."""
+import importlib.util
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -79,3 +82,27 @@ def test_broken_dates_are_ignored(setup) -> None:
 
 def test_yes_answer_does_not_search_again() -> None:
     assert server.PRICE_OFFER_YES in server.PRIORITY_SAVED_NEXT and "찾지 않고" in server.PRIORITY_SAVED_NEXT
+
+
+def test_cheaper_rule_reaches_agent_and_does_not_save() -> None:
+    assert server.CHEAPER_RULE in server.PRIORITY_NOTE and server.CHEAPER_RULE in server.COUPANG_PRICE_RULES
+    assert "저장하지 않는다" in server.CHEAPER_RULE and "asked_cheap=true" in server.CHEAPER_RULE
+
+
+def test_rehearsal_asks_today_and_restores_profile_exactly(setup) -> None:
+    path = Path(__file__).resolve().parents[2] / "scripts" / "price_offer_rehearsal.py"
+    spec = importlib.util.spec_from_file_location("rehearsal", path)
+    rehearsal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rehearsal)
+    cid = _client(priority="price", display_name="미묘")
+    other = server.save_client_profile("kakao", "dad", priority="same")["client_id"]
+    before, dad = (setup / f"{cid}.yaml").read_bytes(), (setup / f"{other}.yaml").read_bytes()
+    rehearsal.start(cid)
+    assert "이미 연습 중" in rehearsal.start(cid)               # 원본을 덮어쓰지 않는다
+    assert server.resolve_client("kakao", "u")["client_id"] == cid
+    r = server.record_item(cid, status="chosen", name="쌀 소면", seller="쿠팡", asked_cheap=True)
+    assert "price_offer_note" in r
+    server.save_client_profile("kakao", "u", priority="price")
+    rehearsal.stop(cid)
+    assert (setup / f"{cid}.yaml").read_bytes() == before and (setup / f"{other}.yaml").read_bytes() == dad
+    assert "바꾼 것은 없어요" in rehearsal.stop(cid)
