@@ -9,12 +9,12 @@
 <meta name="theme-color" content="#b1dafd">
 <link rel="icon" href="hyojason-icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=Jua&display=swap">
 <style>
   /* 어르신이 보시는 화면: 본문 20px 이상, 누르는 곳 56px 이상, 어두운 화면 설정이어도 늘 밝게 */
   :root {
     color-scheme: only light;
-    --sky: #b1dafd; --ink: #1c3048; --soft: #40566f; --line: #d5e3ef; --white: #ffffff;
+    --sky: #b1dafd; --ink: #1c3048; --soft: #40566f; --white: #ffffff;
     --blue: #1a5f9e; --kakao: #fee500; --kakao-text: #191919; --pink: #ffe3e2;
   }
   * { box-sizing: border-box; min-width: 0; }
@@ -24,7 +24,7 @@
     font: 1.25rem/1.65 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
     word-break: keep-all; overflow-wrap: break-word;
   }
-  h1, h2, h3, .brand, .kakao { font-family: Jua, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-weight: 400; }
+  h1, h2, h3, .kakao { font-family: Jua, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; font-weight: 400; }
   h1, h2, h3, p, ol, ul, dl { margin: 0; }
   ol, ul { list-style: none; padding: 0; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
@@ -34,12 +34,13 @@
 
   /* 쿠팡 파트너스 대가성 문구: 게시물 최상단에, 본문과 구별되게(2026-11-24 최종승인 반려 사유) */
   .disclosure-top { background: var(--ink); color: var(--white); font-size: 1.0625rem; font-weight: 700; line-height: 1.5; padding: 12px 0; }
-  .disclosure { color: var(--soft); font-size: 1.0625rem; margin: -12px 0 28px; }
 
   .hero { background: var(--sky); overflow: hidden; }
   .hero .wrap { display: grid; justify-items: center; text-align: center; padding-top: 24px; padding-bottom: 48px; }
   .brand, .hero-text { position: relative; z-index: 1; } /* 발 그림의 투명한 가장자리가 글자를 덮지 않게 */
-  .brand { font-size: 1.5rem; }
+  .brand, .channel b { font-family: "Gowun Batang", "Apple SD Gothic Neo", "Malgun Gothic", serif; font-weight: 700; }
+  .brand { font-size: 1.75rem; line-height: 1.4; }
+  .channel b { font-size: 1.3125rem; white-space: nowrap; }
   .paw { width: min(300px, 74vw); height: auto; margin: -22px 0 -34px; display: block;
     -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent); mask-image: radial-gradient(closest-side, #000 86%, transparent); }
   h1 { font-size: clamp(2.375rem, 1.7rem + 3.2vw, 3.75rem); line-height: 1.2; }
@@ -74,12 +75,6 @@
   .worry dt { font: 400 1.625rem/1.35 Jua, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; margin-bottom: 6px; }
   .worry dd { margin: 0; }
 
-  .groups { display: grid; gap: 40px 48px; }
-  .group h3 { font-size: 1.5rem; margin-bottom: 4px; }
-  .picks li { border-top: 2px solid var(--line); }
-  .picks a { display: grid; gap: 2px; padding: 16px 0; color: inherit; text-decoration: none; }
-  .picks .go { color: var(--blue); font-weight: 700; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
-
   .again { background: var(--sky); }
   .again .wrap { display: grid; justify-items: center; text-align: center; }
   .again h2 { margin-bottom: 24px; }
@@ -98,7 +93,7 @@
     .paw { grid-column: 2; grid-row: 2; width: 100%; max-width: 480px; margin: 0; justify-self: end; }
     .hero-text { grid-column: 1; grid-row: 2; }
     .how { grid-template-columns: 1.1fr 1fr; gap: 64px; }
-    .worry dl, .groups, footer .wrap { grid-template-columns: 1fr 1fr; }
+    .worry dl, footer .wrap { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 350px) {
     .kakao { font-size: 1.375rem; }
@@ -157,47 +152,6 @@
         <div><dt>사람이 답하는 건가요?</dt><dd>사람이 아니라 자동으로 답하는 쇼핑 도우미(챗봇)예요. 늦은 시간에 물어보셔도 미안해하지 마세요.</dd></div>
         <div><dt>혼자 사기 어려우면요?</dt><dd>효자손이 보내 드린 화면을 가족분께 보여 주세요.</dd></div>
       </dl>
-    </div>
-  </section>
-
-  <section class="band" aria-labelledby="picks">
-    <div class="wrap">
-      <h2 id="picks">효자손이 찾아 드린 물건</h2>
-      <p class="disclosure">이 게시물은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
-      <div class="groups">
-      <div class="group">
-        <h3>바르고 씻는 것</h3>
-        <ul class="picks">
-          <li><a href="https://link.coupang.com/a/iD1uACB7Xo" rel="sponsored noopener"><span class="pick-name">록시땅 버베나 핸드크림</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iIFgL6WXSu" rel="sponsored noopener"><span class="pick-name">피지오겔 사이언수티컬즈 데일리뮨 앰플 세럼, 20ml, 2개</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iKlchciTQG" rel="sponsored noopener"><span class="pick-name">일리윤 세라마이드 아토 6.0 탑투토 바디워시 무향, 1L, 1개</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iKmb3wCuWW" rel="sponsored noopener"><span class="pick-name">일리윤 MD 레드이치 케어크림, 330ml, 1개</span><span class="go">쿠팡에서 보기</span></a></li>
-        </ul>
-      </div>
-      <div class="group">
-        <h3>얼굴에 붙이는 것</h3>
-        <ul class="picks">
-          <li><a href="https://link.coupang.com/a/iD1QZqL9RQ" rel="sponsored noopener"><span class="pick-name">프레티 리얼비타 하이드로겔 립 패치 30개입</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iD218FxhdY" rel="sponsored noopener"><span class="pick-name">멕리듬 스팀 아이마스크 유자향 12개입</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iD25ZxY9Iq" rel="sponsored noopener"><span class="pick-name">멕리듬 스팀 아이마스크 라벤더향 12매입</span><span class="go">쿠팡에서 보기</span></a></li>
-        </ul>
-      </div>
-      <div class="group">
-        <h3>먹는 것</h3>
-        <ul class="picks">
-          <li><a href="https://link.coupang.com/a/iD3zLN9VFA" rel="sponsored noopener"><span class="pick-name">산과들에 다크초콜릿아몬드 크리스마스 20봉 선물세트</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iD4lyPqfPU" rel="sponsored noopener"><span class="pick-name">그라노로 글루텐프리 스파게티 400g 3개</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iD4pm6H7fg" rel="sponsored noopener"><span class="pick-name">그라노로 글루텐프리 펜네 리가테 400g</span><span class="go">쿠팡에서 보기</span></a></li>
-        </ul>
-      </div>
-      <div class="group">
-        <h3>담아 마시는 것</h3>
-        <ul class="picks">
-          <li><a href="https://link.coupang.com/a/iIFJZYfOsS" rel="sponsored noopener"><span class="pick-name">ELO(이엘오) 240ml 보온병 텀블러 차망텀블러</span><span class="go">쿠팡에서 보기</span></a></li>
-          <li><a href="https://link.coupang.com/a/iO1KcN3vJ6" rel="sponsored noopener"><span class="pick-name">이엘로레트로텀블러-ELO플라워텀블러-200ml-가든화이트</span><span class="go">쿠팡에서 보기</span></a></li>
-        </ul>
-      </div>
-      </div>
     </div>
   </section>
 
