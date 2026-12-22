@@ -487,6 +487,8 @@ QUICK_NEW = "새로 찾아줘"
 QUICK_SHOP_MODES = ("쿠팡에서만", "다른 데서도", "쿠팡 안 써요")
 # 고르는 기준 질문("똑같은 게 중요하세요, 싼 게 중요하세요?")의 바로가기(12/22 의뢰인 결정). 누르면 그 기준으로 바로 찾으므로 즉시 응답은 QUICK_ACK.
 QUICK_PRIORITIES = ("똑같은 게 중요해요", "싼 게 중요해요")
+# 싼 걸 자주 고르신 분께 여쭤보는 질문("… 앞으로 싼 것부터 볼까요?")의 바로가기(12/22 의뢰인 결정). MCP server.PRICE_OFFER_YES·NO 와 같다.
+QUICK_PRICE_OFFER = ("네, 싼 것부터요", "아니요, 지금처럼요")
 QUICK_MAX = 10
 QUICK_LABEL_MAX = 14
 # MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
@@ -510,10 +512,13 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
     - 고르는 기준 질문만 있는 답: "똑같은 게 중요해요", "싼 게 중요해요"만. 다른 질문이 섞였으면 붙이지 않는다
       (12/22 실사용: 바로가기만 누르셔서 건전지 크기를 답하지 못하셨다. 글로 모두 답하시게 한다)
+    - "적어 뒀어요" 뒤에 싼 것부터 볼지 여쭤본 답: "네, 싼 것부터요", "아니요, 지금처럼요"만
     - 그 밖의 답: 붙이지 않는다"""
     if PRIORITY_QUESTION_MARK in text:
         alone = text.count("?") + text.count("？") == 1
         return [_quick(x) for x in QUICK_PRIORITIES] if alone else []
+    if PRICE_OFFER_MARK in text:
+        return [_quick(x) for x in QUICK_PRICE_OFFER]
     if PAYMENT_QUESTION_MARK in text:
         return [_quick(x) for x in QUICK_SHOP_MODES]
     body, links = split_links(text)
@@ -539,7 +544,7 @@ def ack_text(text: str, has_images: bool = False) -> str:
         return QUICK_ACK
     if t == QUICK_MY_CHOSEN or _ACK_CHOSEN_MORE.match(t):
         return ACK_CHOSEN_LIST
-    if _ACK_CHOOSE.match(t) or t in (QUICK_COUPANG_CHOSEN, *QUICK_SHOP_MODES, QUICK_YES):
+    if _ACK_CHOOSE.match(t) or t in (QUICK_COUPANG_CHOSEN, *QUICK_SHOP_MODES, QUICK_YES, *QUICK_PRICE_OFFER):
         return ACK_SHORT
     return QUICK_ACK
 
@@ -799,15 +804,17 @@ BRIDGE_NOTE = ("[브릿지 안내: 직전 당신의 답은 사용자에게 전�
 PAYMENT_QUESTION_MARK = "쿠팡에서만 사세요"
 # MCP server.PRIORITY_QUESTION(고르는 기준 질문) 문구. 평생 한 번만 묻는 질문이라 이 답도 보내지 않기 대상에서 뺀다.
 PRIORITY_QUESTION_MARK = "싼 게 중요하세요"
+# MCP server.PRICE_OFFER_QUESTION 문구. 여쭤본 날이 이미 적혀 한동안 다시 묻지 않으므로 이 답도 보낸다.
+PRICE_OFFER_MARK = "앞으로 싼 것부터 볼까요"
 _ANY_URL = re.compile(r"https?://", re.I)
 _FAKE_NOTE = re.compile(r"\[\s*브릿지\s*안내")
 
 
 def is_question_reply(text: str) -> bool:
-    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 평생 한 번만 묻는 질문(결제·고르는 기준)이 아니다.
+    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 다시 묻지 않는 질문(결제·고르는 기준·싼 것부터 볼지)이 아니다.
     원문 기준이라 차단 도메인 링크만 있던 답도 '후보가 있던 답'으로 본다(결제 질문 기회 asked_on 보호)."""
     return (not _ANY_URL.search(text) and ("?" in text or "？" in text)
-            and PAYMENT_QUESTION_MARK not in text and PRIORITY_QUESTION_MARK not in text)
+            and not any(q in text for q in (PAYMENT_QUESTION_MARK, PRIORITY_QUESTION_MARK, PRICE_OFFER_MARK)))
 
 
 def is_links_only(text: str) -> bool:
@@ -872,7 +879,7 @@ RECALL_SAID_CHARS = 200        # 메시지 하나의 글자 수 상한
 RECALL_NAME_CHARS = 100        # 후보 이름 줄 글자 수 상한
 _CANDIDATE_LINE = re.compile(r"^\s*([1-9])\)\s*(\S.*)$")   # 본문의 "1) 제품 이름 · 옵션 · 가격"
 _BUTTON_WORDS = {QUICK_OTHER, QUICK_COUPANG_CHOSEN, QUICK_YES, QUICK_NEW, QUICK_MY_CHOSEN, *QUICK_SHOP_MODES,
-                 *QUICK_PRIORITIES}
+                 *QUICK_PRIORITIES, *QUICK_PRICE_OFFER}
 
 IDLE_NOTE = ("[브릿지 안내: 마지막 대화 후 {ago} 지났다. 앞에서 드린 값·재고·링크는 지금과 다를 수 있으니 그대로 다시 쓰지 말고, "
              "필요하면 다시 찾는다. 다만 고르신 것을 기록하는 일(7-a)과 확인받은 지난 물건 다시 드리기(1-d)는 SKILL 대로 다시 찾지 않고 한다.]")

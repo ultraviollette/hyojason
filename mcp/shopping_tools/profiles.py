@@ -18,6 +18,7 @@
   다른 사람에게 연락하는 칸은 없다.
 - preferences.priority: 고르는 기준(same 똑같은 게 중요 | price 싼 게 중요 | "" 모름)과 물어본 날(priority_asked_on).
   평생 한 번만 묻는다: ask_priority 가 정하고 priority_asked_on 을 채운다. 사용자가 말하면 언제든 바꾼다.
+  price_pick_dates(싼 걸로 찾아 달라고 하시고 실제로 고르신 날)·price_offered_on(싼 것부터 볼지 여쭤본 날)은 note_price_pick 만 쓴다.
 - history: 예전 log_recommendation 의 자유 형식 기록. 읽기만 하고 더 쓰지 않는다.
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ import copy
 import hashlib
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,12 @@ PAYMENT_BY = ("self", "family")          # self: 본인, family: 다른 가족
 SHOP_MODES = ("coupang_only", "coupang_plus", "no_coupang")
 # 고르는 기준(의뢰인 결정, 2026-12-22). 12/21 아버지 시험: 어머니는 똑같은 것을, 아버지는 더 싼 것을 원하셨다.
 PRIORITIES = ("same", "price")
+# 쓰면서 기준 알아 가기(2026-12-22 의뢰인 결정): 말없이 바꾸지 않고 여쭤본다. 근거는 사용자가 하신 말("싼 걸로")과 고르신 일뿐이다.
+# 후보끼리 값을 견줘 짐작하지 않는다: 쿠팡 값은 저장할 수 없고(약관), 같은 물건을 더 싼 가게에서 고르신 것은
+# "똑같은 게 중요"와 어긋나지 않는다. 하루에 여러 번 고르셔도 하루로 센다.
+PRICE_PICK_DAYS = 3                      # 이만큼의 서로 다른 날에 싼 걸로 찾아 고르셨으면 여쭤본다
+PRICE_PICK_WINDOW = 60                   # 최근 며칠 안의 일만 센다
+PRICE_OFFER_QUIET = 90                   # 여쭤본 뒤(거절하셨든 답이 없으셨든) 다시 여쭙지 않는 날 수
 MAX_ITEMS = 50                           # 넘으면 오래된 found 부터 지우고 chosen 은 끝까지 남긴다
 RECENT_FOUND_IN_VIEW = 10                # resolve_client 에는 chosen 전부 + 최근 found 10건만
 MAX_TEXT = 80
@@ -72,7 +79,7 @@ def empty_profile() -> dict[str, Any]:
         "channels": {"kakao_user_id": "", "telegram_chat_id": ""},
         "body": {"top_size": "", "bottom_size": "", "shoe_size_mm": "", "height_cm": "", "notes": ""},
         "preferences": {"likes": [], "dislikes": [], "brands_ok": [], "brands_avoid": [], "price_sensitivity": "medium",
-                        "priority": "", "priority_asked_on": ""},
+                        "priority": "", "priority_asked_on": "", "price_pick_dates": [], "price_offered_on": ""},
         "shopping_rules": {"default_deadline_days": None, "allow_overseas_when_no_deadline": True,
                            "max_candidates": 3},
         "delivery": {"region": ""},
@@ -114,6 +121,13 @@ def _str(v: Any) -> str:
     if isinstance(v, (list, tuple)):
         return ", ".join(str(x) for x in v if x not in (None, ""))
     return str(v)
+
+
+def _day(v: str) -> date | None:
+    try:
+        return datetime.strptime(v, "%Y-%m-%d").date()
+    except ValueError:
+        return None
 
 
 def _merge_list(a: list[str], b: list[str]) -> list[str]:
@@ -192,6 +206,9 @@ def standardize(raw: dict[str, Any], stem: str = "") -> tuple[dict[str, Any], li
         elif priority:
             note("preferences.priority", priority)
         p["preferences"]["priority_asked_on"] = _str(prefs.pop("priority_asked_on", "")).strip()
+        p["preferences"]["price_pick_dates"] = [d for d in _as_list(prefs.pop("price_pick_dates", None)) if _day(d)]
+        offered = _str(prefs.pop("price_offered_on", "")).strip()
+        p["preferences"]["price_offered_on"] = offered if _day(offered) else ""
         for k, v in prefs.items():
             note(f"preferences.{k}", v)
     elif prefs:
@@ -471,6 +488,28 @@ def ask_priority(client_id: str, today: str | None = None) -> tuple[bool, str]:
     return True, ""
 
 
+def note_price_pick(client_id: str, today: str | None = None) -> bool:
+    """싼 걸로 찾아 달라고 하신 물건을 고르셨을 때 부른다. 오늘을 적고, 앞으로 싼 것부터 볼지 이번 답에서 여쭤볼지 돌려준다.
+    이미 싼 게 중요한 분이면 적지도 여쭤보지도 않는다. True 를 준 순간 price_offered_on 을 채우고 센 날을 비워서,
+    거절하시거나 답이 없으셔도 PRICE_OFFER_QUIET 일 동안은 다시 True 가 나오지 않는다. 그동안은 세지도 않는다."""
+    cur = get_profile(client_id)
+    if cur is None or cur["preferences"]["priority"] == "price":
+        return False
+    prefs = cur["preferences"]
+    now = _day(today) if today else datetime.now(KST).date()
+    offered = _day(prefs["price_offered_on"])
+    if offered and now - offered < timedelta(days=PRICE_OFFER_QUIET):
+        return False
+    since = now - timedelta(days=PRICE_PICK_WINDOW)
+    dates = [d for d in prefs["price_pick_dates"] if _day(d) > since]
+    prefs["price_pick_dates"] = _merge_list(dates, [now.isoformat()])
+    ask = len(prefs["price_pick_dates"]) >= PRICE_PICK_DAYS
+    if ask:
+        prefs["price_pick_dates"], prefs["price_offered_on"] = [], now.isoformat()
+    _write(cur)
+    return ask
+
+
 def _what(item: dict[str, Any]) -> str:
     return " ".join(x for x in (item.get("brand", ""), item.get("name", ""), *(item.get("options") or {}).values()) if x)
 
@@ -602,6 +641,8 @@ def agent_view(profile: dict[str, Any] | None) -> tuple[dict[str, Any] | None, i
     if profile is None:
         return None, 0
     view = copy.deepcopy(profile)
+    for k in ("price_pick_dates", "price_offered_on"):   # 코드만 쓰는 칸. 에이전트가 직접 세거나 말하지 않게 뺀다
+        view["preferences"].pop(k, None)
     for it in view["items"]:
         if it["status"] == "chosen":
             it["confirm_phrase"] = confirm_phrase(it)
@@ -707,6 +748,8 @@ def upsert_profile(channel: str, channel_user_id: str, *, display_name: str = ""
             for k in path[:-1]:
                 target = target[k]
             target[path[-1]] = str(value).strip()
+    if priority:                         # 기준을 직접 정하셨으면 그 전에 센 것은 버린다
+        p["preferences"]["price_pick_dates"] = []
     if places:
         p["payment"]["places"] = places
     for key, values in (("likes", likes), ("dislikes", dislikes), ("brands_avoid", brands_avoid)):

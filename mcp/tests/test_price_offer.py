@@ -1,0 +1,81 @@
+"""쓰면서 기준 알아 가기(2026-12-22 의뢰인 결정): 싼 걸로 찾아 고르신 날이 쌓이면 여쭤보고, 말없이 바꾸지 않는다."""
+import pytest
+import yaml
+
+from shopping_tools import profiles, server
+
+
+@pytest.fixture(autouse=True)
+def setup(tmp_path, monkeypatch):
+    monkeypatch.setattr(profiles, "CLIENTS_DIR", tmp_path)
+    return tmp_path
+
+
+def _client(**kw) -> str:
+    return server.save_client_profile("kakao", "u", **kw)["client_id"]
+
+
+def _picks(cid, *days) -> list[bool]:
+    return [profiles.note_price_pick(cid, today=d) for d in days]
+
+
+@pytest.mark.parametrize("priority", ["same", ""])
+def test_asks_on_third_day_and_does_not_change_by_itself(priority) -> None:
+    cid = _client(priority=priority)
+    assert _picks(cid, "2026-12-01", "2026-12-01", "2026-12-05", "2026-12-05", "2026-12-09") == [False] * 4 + [True]
+    assert profiles.get_profile(cid)["preferences"]["priority"] == priority
+
+
+def test_quiet_after_asking_even_without_answer() -> None:
+    cid = _client(priority="same")
+    assert _picks(cid, "2026-01-01", "2026-01-02", "2026-01-03")[-1] is True
+    assert not any(_picks(cid, "2026-01-04", "2026-01-05", "2026-01-06", "2026-04-02"))      # 89일째까지 조용
+    assert _picks(cid, "2026-04-03", "2026-04-04", "2026-04-05") == [False, False, True]     # 그 뒤 처음부터 다시 센다
+
+
+def test_old_picks_do_not_count() -> None:
+    cid = _client(priority="same")
+    assert not any(_picks(cid, "2026-01-01", "2026-01-02", "2026-03-10"))
+    assert profiles.get_profile(cid)["preferences"]["price_pick_dates"] == ["2026-03-10"]
+
+
+def test_price_person_is_never_asked_and_own_choice_resets() -> None:
+    cid = _client(priority="price")
+    assert not any(_picks(cid, "2026-12-01", "2026-12-02", "2026-12-03"))
+    _client(priority="same")
+    _picks(cid, "2026-12-01", "2026-12-02")
+    _client(priority="same")                                   # "똑같은 게 중요해요"라고 다시 말하심
+    assert _picks(cid, "2026-12-03") == [False]
+
+
+def test_record_item_counts_only_chosen_with_users_words(monkeypatch) -> None:
+    cid = _client(priority="same")
+    calls = []
+    monkeypatch.setattr(profiles, "note_price_pick", lambda c: calls.append(c) or True)
+    r = server.record_item(cid, status="found", name="쌀 소면", seller="쿠팡", match="same", asked_cheap=True)
+    assert "price_offer_note" not in r
+    r = server.record_item(cid, status="chosen", name="쌀 소면", seller="쿠팡")
+    assert "price_offer_note" not in r and calls == []
+    r = server.record_item(cid, status="chosen", name="쌀 소면", seller="쿠팡", url="https://link.coupang.com/a/x", asked_cheap=True)
+    assert r["recorded"] is False and calls == []              # 거절된 기록은 세지 않는다
+    r = server.record_item(cid, status="chosen", name="쌀 소면", seller="쿠팡", asked_cheap=True)
+    assert r["price_offer_note"] == server.PRICE_OFFER_NOTE and server.PRICE_OFFER_QUESTION in r["price_offer_note"]
+
+
+def test_file_round_trip_and_hidden_from_agent(setup) -> None:
+    cid = _client(priority="same")
+    _picks(cid, "2026-12-01")
+    server.save_client_profile("kakao", "u", display_name="어머니")
+    prefs = yaml.safe_load((setup / f"{cid}.yaml").read_text(encoding="utf-8"))["preferences"]
+    assert prefs["price_pick_dates"] == ["2026-12-01"] and prefs["price_offered_on"] == ""
+    view = server.resolve_client("kakao", "u")["profile"]
+    assert "price_pick_dates" not in view["preferences"] and view["notes"] == []
+
+
+def test_broken_dates_are_ignored(setup) -> None:
+    p, left = profiles.standardize({"preferences": {"price_pick_dates": ["어제", "2026-12-01"], "price_offered_on": "?"}})
+    assert p["preferences"]["price_pick_dates"] == ["2026-12-01"] and p["preferences"]["price_offered_on"] == "" and left == []
+
+
+def test_yes_answer_does_not_search_again() -> None:
+    assert server.PRICE_OFFER_YES in server.PRIORITY_SAVED_NEXT and "찾지 않고" in server.PRIORITY_SAVED_NEXT

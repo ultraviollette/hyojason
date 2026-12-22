@@ -1115,6 +1115,18 @@ def test_priority_question_gets_two_quick_replies_and_is_always_sent() -> None:
     assert ack_text("싼 게 중요해요") == QUICK_ACK                       # 누르면 바로 찾는다
 
 
+def test_price_offer_after_recording_gets_two_quick_replies() -> None:
+    """12/22: 싼 걸 자주 고르신 분께 여쭤보는 답. "내가 고른 물건" 대신 답 두 개를 붙이고, 처리 중 새 메시지가 와도 보낸다."""
+    text = ("네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.\n"
+            "요즘 싼 걸 자주 고르시네요. 앞으로 싼 것부터 볼까요?")
+    assert strip_self_talk(text) == (text, 0)
+    assert _quick_labels(kakao_reply_body(text)) == ["네, 싼 것부터요", "아니요, 지금처럼요"]
+    assert not is_question_reply(text)
+    for word in ("네, 싼 것부터요", "아니요, 지금처럼요"):
+        assert len(word) <= QUICK_LABEL_MAX and ack_text(word) == ACK_SHORT
+    assert _quick_labels(kakao_reply_body("네, 앞으로 싼 것부터 찾아 드릴게요.")) == []
+
+
 def test_price_first_answer_keeps_search_button_first() -> None:
     """12/22: 싼 게 중요한 분의 답: 쿠팡 검색 버튼 → 쿠팡 상품 후보 둘."""
     text = ("'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
