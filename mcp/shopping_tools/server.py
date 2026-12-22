@@ -64,6 +64,21 @@ NAVER_FIRST_NOTE = ("주로 사는 곳에 네이버가 있다. 웹 검색 후보
                     "네이버를 직접 확인한 것이 아니므로 '네이버에서는 못 찾았어요'라고 말하지 않는다.")
 
 
+# 네이버를 쓰시는 분의 네이버 쇼핑 검색 버튼(의뢰인 결정, 2026-12-22). 네이버 쇼핑 검색 API 는 종료됐고 11번가 API 는 판매자만 쓸 수 있어,
+# 상품을 대신 찾아 드리는 대신 검색 화면을 열어 직접 견주시게 한다(12/21 아버지 시험: 쿠팡 검색 화면에서 직접 고르는 것이 좋았다).
+# 카카오 카드 버튼은 3개까지라 이 버튼 몫으로 후보를 하나 줄인다. 브릿지 NAVER_SEARCH_LABEL("네이버에서 찾아보기")과 버튼 이름을 맞춘다.
+NAVER_BUTTON_LINE = "'네이버에서 찾아보기' 버튼을 누르면 네이버 쇼핑에서 더 비교해 보실 수 있어요. 위쪽은 광고일 수 있어요."
+NAVER_BUTTON_NOTE = ("주로 사는 곳에 네이버가 있다. 물건을 새로 찾아 후보를 드리는 답에는 네이버 검색 버튼도 함께 드린다. "
+                     "후보를 정한 뒤 make_search_links(브랜드 + 종류 + 사용자가 말한 특징·규격)를 한 번 부르고, 링크 줄 맨 아래에 번호 없이 "
+                     "'네이버쇼핑: <naver_shopping>' 을 글자 그대로 쓴다. "
+                     f"안내는 후보 줄 아래에 \"{NAVER_BUTTON_LINE}\" 한 줄로 한다. "
+                     "버튼은 모두 합쳐 3개까지라 후보(쿠팡 상품·웹 후보 모두)를 줄인다: 쿠팡 검색 버튼이 있는 답은 후보 1개, 없는 답은 후보 최대 2개. "
+                     "이 개수가 다른 규칙의 '최대 3개', '최대 2개'보다 먼저다. 드리지 않는 후보는 본문에도 쓰지 않고 record_item 으로 기록하지 않는다. "
+                     "후보를 못 찾은 답에도 이 버튼을 드린다. 네이버 검색 버튼은 record_item 으로 기록하지 않는다. "
+                     "붙이지 않는 답: 질문만 하는 답, 확인받은 지난 물건을 다시 드리는 답(SKILL 1-d), 보내신 링크 확인, 고르신 물건 목록, "
+                     "이번에만 '쿠팡에서만 찾아줘'라고 하신 답.")
+
+
 # 쿠팡 검색어 순서(2026-11-25 사용자 결정, 같은 날 실사용 반영). 한 물건에 coupang_search 최대 3번.
 # 실사용: "메구리즘 유자향"을 "메구리즘 유자"로 줄여 불렀더니 채움 결과(검색 결과 없음)가 왔다. "메구리즘 유자향"·
 # "스팀 아이마스크 유자"는 정상 결과였다. 쿠팡 이름은 "멕리듬 …"이라 브랜드 표기가 달랐다.
@@ -160,6 +175,8 @@ def _place_rules(profile: dict[str, Any] | None) -> list[str]:
         rules += [COUPANG_SEARCH_FIRST_NOTE, COUPANG_UNSET_NOTE]
     if mode != "coupang_only" and not price and profiles.has_naver(profile):   # 쿠팡만이면 웹 검색을 하지 않으니 네이버 규칙도 없다
         rules.append(NAVER_FIRST_NOTE)                                         # 싼 게 중요하면 네이버보다 값 순서가 먼저다
+    if mode != "coupang_only" and profiles.has_naver(profile):   # 싼 게 중요한 분께도 드린다(직접 견주실 수 있다)
+        rules.append(NAVER_BUTTON_NOTE)
     if mode in ("coupang_only", "coupang_plus", "") and enabled:
         rules.append(SHOP_MODE_NOTE)
     if price:
@@ -730,6 +747,7 @@ NAVER_SHOP_SEARCH = "https://m.search.naver.com/search.naver?where=m_shop&query=
 @mcp.tool()
 def make_search_links(query: str) -> dict[str, Any]:
     """정확한 상품명(브랜드 + 제품명 + 호수/색상·용량·개수)으로 네이버쇼핑 검색 링크와 쿠팡 앱 검색어를 만든다.
+    place_rules 의 네이버 검색 버튼에는 브랜드 + 종류 + 사용자가 말한 특징·규격을 넣는다.
     반환: naver_shopping(URL), coupang_query(쿠팡 앱에서 검색할 글자. 링크 아님).
     쿠팡은 카카오 인앱 브라우저에서 검색 링크가 막혀 URL 을 주지 않는다. 쿠팡 URL 을 직접 만들지 않는다.
     링크 URL 은 직접 조립하지 말고 이 도구가 돌려준 것을 그대로 보낸다.

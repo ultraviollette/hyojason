@@ -6,8 +6,9 @@
 ## 0. 지금 상태 (먼저 읽기)
 
 - (12/22) 고르는 기준은 브랜치 `claude/project-thread-0d0xso` 의 PR 에 있다. main 의 기준 커밋은 아래 `e67a39e` 그대로다.
+- (12/22) 네이버 검색 버튼은 브랜치 `claude/project-thread-v9milg` 의 PR 에 있다(위 고르는 기준 브랜치를 합친 것 위에서 만들었다. 자세한 것은 2-9).
 - 기준 커밋: `e67a39e`(코드 마지막 변경, 사용법 질문 즉시 답·대기 문구 "1분쯤"). 이 문서를 갱신한 커밋은 그 바로 다음이다. 브랜치는 `main`, origin 에 push 됨.
-- 시험: MCP 161 passed, 브릿지 136 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
+- 시험: MCP 161 passed, 브릿지 137 passed(4절 명령, 12/22 브랜치). 모두 가짜 응답으로만 돌린다.
 - VPS 반영 순서(사용자가 한다): `git pull` → 브릿지 재시작 → Hermes 재시작(MCP 서버가 다시 뜸) → `~/.hermes/` 의 SKILL·SOUL 사본 갱신. 작업자는 `~/.hermes/` 를 건드리지 않는다.
 
 **12/22 에 바뀐 것 요약** (자세한 것은 2-8)
@@ -437,6 +438,16 @@ callback `outcome` 값:
   판단 기준(모르고 사면 못 쓰게 되는 것)과 묻는 법(눈으로 구별되는 보기, 없으면 볼 곳·사진)으로 바꾸고, resolve_client 의 `need_note` 로 늘 싣는다. 사진 부탁(1-a·1-c)에는 질문을 더하지 않고, 어느 것을 사도 되는 물건은 바로 찾는다.
 - 되돌리기: 12/22 전 코드는 이 두 칸을 모르고 다음 저장 때 notes 로 옮긴다(값은 남지만 다시 올리면 한 번 더 묻는다).
 
+### 2-9. 네이버 검색 버튼 (`NAVER_BUTTON_NOTE`, 2026-12-22 의뢰인 결정)
+- 왜: 11번가·스마트스토어 상품을 공식 API 로 찾을 수 없다. 네이버 쇼핑 검색 API 는 종료됐고, 11번가 Open API 는 서비스 등록 화면이
+  "OpenAPI 서비스는 판매자(셀러)만 이용 가능합니다."로 막는다(12/22 의뢰인 화면). 그래서 검색 화면을 열어 직접 견주시게 한다.
+- 누구: `places` 에 네이버가 있고 쇼핑 방식이 coupang_only 가 아닌 분(priority 와 상관없음). place_rules 에 실린다.
+- 무엇: 새로 찾아 후보를 드리는 답과 못 찾은 답의 링크 줄 맨 아래에 `네이버쇼핑: <make_search_links 의 naver_shopping>`. 브릿지가 m.search.naver.com 주소를 "네이버에서 찾아보기" 버튼으로 만든다.
+- 후보 수: 카드 버튼이 3개까지라 쿠팡 검색 버튼이 있으면 후보 1개, 없으면 최대 2개로 줄인다. 에이전트가 후보를 더 쓰면 브릿지가 앞 3개만 버튼으로 만들어 네이버 버튼이 빠진다(전과 같은 동작).
+- 바로가기 "네이버에서 골랐어요"는 없다(정하지 않음).
+- 확인 필요: 폰 카카오톡에서 버튼이 네이버 쇼핑 검색 화면으로 열리는지, 실제 모델이 후보 수를 지키는지.
+- VPS: 브릿지·Hermes 재시작과 `~/.hermes/` 의 SKILL 사본 갱신이 필요하다(사용자가 한다).
+
 ## 3. 이번에 바뀐 프롬프트 규칙의 위치
 
 Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작업자가 건드리지 않는다.
@@ -502,7 +513,7 @@ Hermes 프로필 쪽 사본은 따로 갱신해야 한다. `~/.hermes/` 는 작�
 ## 4. 테스트
 
 ```bash
-cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 136 passed
+cd kakao-bridge-vps && uv run --project . python -m pytest -q   # 브릿지: 137 passed
 cd mcp && uv run --extra dev python -m pytest -q                # MCP: 161 passed
 ```
 - 다른 venv 가 켜져 있으면 uv 가 `VIRTUAL_ENV ... will be ignored` 경고를 내지만 결과에는 영향이 없다.

@@ -427,18 +427,19 @@ def test_no_known_place_no_place_rules() -> None:
 
 def test_naver_in_places_puts_naver_first_rule() -> None:
     r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["네이버"])
-    assert r["place_rules"] == [server.NAVER_FIRST_NOTE]
+    naver = [server.NAVER_FIRST_NOTE, server.NAVER_BUTTON_NOTE]
+    assert r["place_rules"] == naver
     assert "smartstore.naver.com" in server.NAVER_FIRST_NOTE and "brand.naver.com" in server.NAVER_FIRST_NOTE
     assert "앞에 둔다" in server.NAVER_FIRST_NOTE
-    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == [server.NAVER_FIRST_NOTE]
-    assert server.record_item(r["client_id"], "found", "텀블러")["place_rules"] == [server.NAVER_FIRST_NOTE]
+    assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == naver
+    assert server.record_item(r["client_id"], "found", "텀블러")["place_rules"] == naver
     for name in ("Naver", "스마트스토어", "네이버쇼핑"):
         assert profiles.has_naver({"payment": {"places": [name]}}) is True, name
 
 
 def test_coupang_and_naver_both_rules_coupang_first() -> None:
     r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡", "네이버"])
-    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE, server.NAVER_FIRST_NOTE]   # 쿠팡 줄이 답 맨 앞
+    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE, server.NAVER_FIRST_NOTE, server.NAVER_BUTTON_NOTE]   # 쿠팡 줄이 답 맨 앞
 
 
 # ---------- 확인 질문은 chosen 에만(12/1) ----------

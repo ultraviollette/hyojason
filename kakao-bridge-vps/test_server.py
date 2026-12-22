@@ -175,7 +175,7 @@ def _buttons(body: dict) -> list[tuple[str, str]]:
 def test_links_become_buttons_and_leave_the_text() -> None:
     body = kakao_reply_body(REORDER_REPLY)
     assert len(body["template"]["outputs"]) == 1
-    assert _buttons(body) == [("쿠팡에서 보기", COUPANG), ("네이버에서 보기", NAVER)]
+    assert _buttons(body) == [("쿠팡에서 보기", COUPANG), ("네이버에서 찾아보기", NAVER)]
     text = _texts(body)[0]
     assert "http" not in text and "%EC" not in text
     assert "쿠팡:" not in text and "네이버쇼핑:" not in text  # 링크만 있던 줄은 지운다
@@ -229,7 +229,7 @@ def test_callback_sends_buttons() -> None:
                                                                        "callbackUrl": CALLBACK, "user": {"id": "u"}}})
                 await asyncio.wait_for(app.state.drain(), timeout=2)
         await client.aclose()
-        assert _buttons(callbacks[0]) == [("쿠팡에서 보기", COUPANG), ("네이버에서 보기", NAVER)]
+        assert _buttons(callbacks[0]) == [("쿠팡에서 보기", COUPANG), ("네이버에서 찾아보기", NAVER)]
 
     asyncio.run(run())
 
@@ -253,7 +253,7 @@ def test_button_url_is_byte_identical_to_tool_output() -> None:
     ]
     for reply in variants:
         wire = json.loads(json.dumps(kakao_reply_body(reply), ensure_ascii=False))  # 콜백 POST 본문 그대로
-        assert _buttons(wire) == [("쿠팡에서 보기", REAL_COUPANG), ("네이버에서 보기", REAL_NAVER)], reply
+        assert _buttons(wire) == [("쿠팡에서 보기", REAL_COUPANG), ("네이버에서 찾아보기", REAL_NAVER)], reply
 
 
 # ---------- 모르는 도메인의 버튼 이름 ----------
@@ -266,7 +266,7 @@ def test_unknown_site_uses_name_written_on_the_link_line() -> None:
              f"네이버쇼핑: {REAL_NAVER}")
     body = kakao_reply_body(reply)
     assert _buttons(body) == [("에스쁘아 공식몰에서 보기", "https://www.espoir.com/product/detail?prdNo=123"),
-                              ("네이버에서 보기", REAL_NAVER)]
+                              ("네이버에서 찾아보기", REAL_NAVER)]
     assert "공식몰" not in _texts(body)[0]  # 링크 줄은 본문에서 빠진다
 
 
@@ -1646,3 +1646,14 @@ def test_self_talk_is_removed_from_hermes_reply_and_log_has_no_text(caplog) -> N
     with caplog.at_level("INFO"):
         assert asyncio.run(run()) == ASK_SIZE
     assert "path=self_talk removed=1" in caplog.text and "물어야" not in caplog.text
+
+
+# ---------- 네이버 검색 버튼(12/22) ----------
+
+def test_naver_search_button_with_coupang_search_and_one_candidate() -> None:
+    reply = ("1) 텀블러 · 지금 약 12,500원\n\n"
+             f"쿠팡 검색: {SEARCH_SHORT}\n1번 네이버: {SHOP}\n네이버쇼핑: {REAL_NAVER}")
+    body = kakao_reply_body(reply)
+    assert _buttons(body) == [("쿠팡에서 찾아보기", SEARCH_SHORT), ("1번 네이버에서 보기", SHOP),
+                              ("네이버에서 찾아보기", REAL_NAVER)]                    # 상품 페이지는 그대로 "보기"
+    assert [q["label"] for q in body["template"]["quickReplies"]] == ["쿠팡에서 골랐어요", "1번으로 할게요", "다른 걸로 찾아줘"]

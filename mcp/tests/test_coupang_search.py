@@ -312,13 +312,14 @@ def test_log_has_no_key_signature_or_keyword(monkeypatch) -> None:
 
 def test_place_rule_switches_with_partners_switch(monkeypatch) -> None:
     r = server.save_client_profile("kakao", KAKAO_ID, payment_places=["쿠팡", "네이버"])   # coupang_plus
-    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE, server.NAVER_FIRST_NOTE]       # 꺼져 있으면 옛 줄
+    assert r["place_rules"] == [server.COUPANG_FIRST_NOTE, server.NAVER_FIRST_NOTE, server.NAVER_BUTTON_NOTE]       # 꺼져 있으면 옛 줄
     monkeypatch.setenv("COUPANG_ACCESS_KEY", "a")
     monkeypatch.setenv("COUPANG_SECRET_KEY", "s")
     assert server.resolve_client("kakao", KAKAO_ID)["place_rules"][0] == server.COUPANG_FIRST_NOTE  # 스위치 없음
     monkeypatch.setenv("COUPANG_PARTNERS_VERIFIED", "1")
     assert server.resolve_client("kakao", KAKAO_ID)["place_rules"] == [
-        server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.NAVER_FIRST_NOTE, server.SHOP_MODE_NOTE]
+        server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.NAVER_FIRST_NOTE,
+        server.NAVER_BUTTON_NOTE, server.SHOP_MODE_NOTE]
     assert "coupang_search" in server.COUPANG_SEARCH_FIRST_NOTE
     other = server.save_client_profile("kakao", "someoneElse", payment_places=["11번가"])
     assert "place_rules" not in other                                     # 쿠팡을 안 쓰는 분은 그대로
