@@ -120,9 +120,10 @@ async def ask_hermes(s: Settings, client: httpx.AsyncClient, kakao_user_id: str,
     data = r.json()
     if Path(s.hermes_shape_flag).expanduser().exists():
         log.info(hermes_shape_line(data))
-    reply, removed = strip_self_talk(extract_text(data))
-    if removed:                      # 문장 내용은 남기지 않는다
-        log.info("path=self_talk removed=%d", removed)
+    reply, english = strip_english_talk(extract_text(data))
+    reply, removed = strip_self_talk(reply)
+    if removed or english:           # 문장 내용은 남기지 않는다
+        log.info("path=self_talk removed=%d english=%d", removed, english)
     return reply or EMPTY_MSG
 
 
@@ -225,6 +226,62 @@ def strip_self_talk(text: str) -> tuple[str, int]:
         return text, 0
     out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     return (out, removed) if out else (text, 0)
+
+
+# ---------- 영어로 쓴 속생각 빼기 ----------
+# 12/22 16:12 실사용: "지난번 쌀 소면 맞으세요?" 앞에 "There's a chosen record for 쌀 소면, so start with the confirm phrase."가 나갔다.
+# Hermes 0.19.0 소스에서 다시 확인: 생각(thinking)은 따로 두고(agent/transports/anthropic.py), 도구를 부르며 쓴 글도 응답에 넣지 않는다.
+# 모델이 마지막 답의 글로 쓴 것이라 "마지막 답만 고르기"로는 막을 수 없다. 말 하나하나가 아니라 "영어 문장인지"로 본다.
+# 영어 문장: 영어 문법 말(the, so, with…)이 둘 이상이고 영문이 한글보다 많거나, 한글 없이 소문자 낱말이 있고 마침표로 끝나는 것.
+# 상품 이름·모델명은 문법 말이 거의 없고 마침표로 끝나지 않는다. 주소·번호 줄·값이 있는 줄, 한국어 존댓말로 끝나는 문장은 건드리지 않는다.
+_EN_WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
+_EN_GRAMMAR = frozenset(
+    "the a an is are was were be been to so for with and or but of in on at from by as not no yet this that these it its i i'm i'll i've "
+    "let let's me my we you your he she they them his her their user user's there there's here first then now next need needs should will "
+    "must can has have had already before after just since because if when which what do does did don't doesn't didn't ask asked".split())
+_EN_KEEP_LINE = re.compile(r"https?://|^\s*\d+\s*[).번]|\d\s*원|·", re.I)
+_KO_POLITE_END = re.compile(r"(요|죠|까|니다)[\s\"'”’)*.!?？~]*$")
+_EN_GAP = re.compile(r"(?<=[.!?？])[ \t]+|(?<=[A-Za-z][.!?])(?=[가-힣])")
+_EN_LEAD = re.compile(r"^([^가-힣]+:)\s*[\"'“‘]?(?=[가-힣])")
+
+
+def is_english_talk(sentence: str) -> bool:
+    s = sentence.strip().strip("*_>-# ")
+    words = [w.replace("’", "'") for w in _EN_WORD.findall(s)]
+    if _KO_POLITE_END.search(s):
+        return False
+    h, total = hangul_ratio(s)
+    if len(words) >= 3 and total - h > h and len({w.lower() for w in words} & _EN_GRAMMAR) >= 2:
+        return True
+    return h == 0 and len(words) >= 2 and s[-1:] in ".!?:" and any(w[0].islower() for w in words)
+
+
+def strip_english_talk(text: str) -> tuple[str, int]:
+    """답 어디에 있든 영어로 쓴 설명 문장을 뺀다. 반환: (글, 뺀 문장 수).
+    남는 한국어가 없으면: 긴 영어 글은 원문 그대로 두어 is_non_user_reply 가 막게 하고, 짧으면 ""(부르는 쪽이 EMPTY_MSG 를 보낸다)."""
+    lines, removed = [], 0
+    for line in (text or "").split("\n"):
+        if _EN_KEEP_LINE.search(line) or not _LATIN.search(line):
+            lines.append(line)
+            continue
+        kept, sentences, cut = [], _EN_GAP.split(line), 0
+        for sentence in sentences:
+            if is_english_talk(sentence):
+                cut += 1
+                continue
+            lead = _EN_LEAD.match(sentence)            # "Start with the phrase: 지난번 … 맞으세요?" → 한국어만
+            if lead and is_english_talk(lead.group(1)):
+                cut += 1
+                sentence = sentence[lead.end():].rstrip("\"'”’")
+            kept.append(sentence)
+        removed += cut
+        lines.append(" ".join(kept) if cut else line)
+    if not removed:
+        return text, 0
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if not _HANGUL.search(out):
+        return (text, 0) if is_non_user_reply(text) else ("", removed)
+    return out, removed
 
 
 def extract_text(data: Any) -> str:

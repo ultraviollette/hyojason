@@ -428,6 +428,9 @@ callback `outcome` 값:
 - (12/22 15:30·15:38 실화면) 기준 → 크기 순서로 따로 묻는 것은 됐다. 크기 질문 앞에 혼잣말이 나갔다: aef4ff4 "…크기를 먼저 물어야 해요.", 프롬프트로 막아 본 f1fb3f6 "건전지 크기를 먼저 물어야 한다.". f1fb3f6 은 되돌렸다.
   - 원인: 모델이 마지막 답 안에 쓴 말이다. PyPI 의 hermes-agent 0.19.0 소스(`gateway/platforms/api_server.py` `_extract_output_items`)는 응답에 마지막 답 하나만 글로 넣는다(도구 부르기 전 글은 안 들어감). VPS 의 Hermes 버전이 같은지는 확인 필요.
   - 고침: 브릿지 `strip_self_talk` 이 첫 질문·후보 줄·주소 앞의 문장 중 해라체("…한다.")와 "물어야 해요" 같은 자기 할 일 문장만 뺀다. "건전지는 크기가 틀리면 못 써요." 같은 이유 한마디는 둔다(의뢰인 뜻). 로그 `path=self_talk removed=<n>`(글 내용 없음).
+- (12/22 16:12 실화면) "지난번 쌀 소면 맞으세요?" 앞에 영어 속생각("There's a chosen record for 쌀 소면, so start with …")이 나갔고, 첫 줄이 확인 질문이 아니라 바로가기도 붙지 않았다.
+  - 원인: hermes-agent 0.19.0 소스를 다시 봤다. 생각(thinking)은 답과 따로 두고, 응답의 글은 마지막 답 하나뿐이다. 모델이 마지막 답 안에 글로 쓴 것이라 "마지막 답만 고르기"로는 막을 수 없다. VPS 의 Hermes 버전은 확인 필요.
+  - 고침: 브릿지 `strip_english_talk` 이 답 어디에 있든 영어 문장을 뺀다. 주소·번호 줄·값 줄, 한국어 존댓말로 끝나는 문장, 상품 이름은 둔다. 영어뿐인 답은 `EMPTY_MSG`(길면 원래대로 `FAIL_MSG`). 로그 `path=self_talk removed=<n> english=<n>`.
 - 브릿지: `PRIORITY_QUESTION_MARK`("싼 게 중요하세요")가 있는 답에 바로가기 "똑같은 게 중요해요"·"싼 게 중요해요". 평생 한 번뿐이라 질문형 답 보내지 않기에서 뺀다. MCP `PRIORITY_QUESTION` 과 문구를 맞춘다.
 - `price`: place_rules 에 `PRICE_FIRST_NOTE`(웹 후보를 배송비 더한 값 순서로, coupang_only 는 없음)·`PRICE_COUPANG_NOTE`(쿠팡을 쓰는 분). 네이버를 앞에 두는 `NAVER_FIRST_NOTE` 는 싣지 않는다.
   coupang_search·coupang_search_link 의 `priority='price'` 에 `COUPANG_PRICE_RULES`·`COUPANG_PRICE_LINK_RULES` 가 더해진다: 로켓보다 값이 먼저, 이름에 개수가 있으면 1개 값으로 견주기, 쿠팡 검색 버튼 맨 앞.
