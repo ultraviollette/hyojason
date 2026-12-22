@@ -425,6 +425,7 @@ callback `outcome` 값:
   확인 질문(chosen)·재구매("똑같은 거")·기준이 부탁에 있을 때·링크 확인·목록에서는 묻지 않는다. 답을 받으면 저장하고 `next_step`(`PRIORITY_SAVED_NEXT`)을 따른다.
 - (12/22 15:20 실화면) 기준 질문·저장·쿠팡 검색 버튼 맨 앞은 됐다. "건전지 찾아줘"에 크기·개수·기준을 한 번에 물었고 바로가기만 누르자 크기를 모른 채 찾아 AA+AAA 세트가 1번으로 나갔다.
   그래서 기준 질문은 혼자 묻고, 틀리면 못 쓰는 규격(`NEED_FIRST`)이 비어 있으면 찾기 전에 묻는다. 에이전트가 그래도 섞어 물으면 브릿지가 바로가기를 붙이지 않는다(글로 모두 답하시게).
+- (12/22 15:30 실화면, aef4ff4) 기준 → 크기 순서로 따로 묻는 것은 됐다. 크기 질문 앞에 "크기가 틀리면 못 써요. 크기를 먼저 물어야 해요."가 나가서, `NEED_FIRST` 와 SKILL 2단계에 "첫 글자부터 질문으로, 판단은 쓰지 않는다"를 더했다.
 - 브릿지: `PRIORITY_QUESTION_MARK`("싼 게 중요하세요")가 있는 답에 바로가기 "똑같은 게 중요해요"·"싼 게 중요해요". 평생 한 번뿐이라 질문형 답 보내지 않기에서 뺀다. MCP `PRIORITY_QUESTION` 과 문구를 맞춘다.
 - `price`: place_rules 에 `PRICE_FIRST_NOTE`(웹 후보를 배송비 더한 값 순서로, coupang_only 는 없음)·`PRICE_COUPANG_NOTE`(쿠팡을 쓰는 분). 네이버를 앞에 두는 `NAVER_FIRST_NOTE` 는 싣지 않는다.
   coupang_search·coupang_search_link 의 `priority='price'` 에 `COUPANG_PRICE_RULES`·`COUPANG_PRICE_LINK_RULES` 가 더해진다: 로켓보다 값이 먼저, 이름에 개수가 있으면 1개 값으로 견주기, 쿠팡 검색 버튼 맨 앞.

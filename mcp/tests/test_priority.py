@@ -96,6 +96,7 @@ def test_priority_is_asked_alone_and_needed_spec_comes_before_search() -> None:
     cid = server.save_client_profile("kakao", "u")["client_id"]
     note = server.ask_priority(cid)["note"]
     assert "이 질문 하나만" in note and "섞지 않는다" in note
+    assert "첫 글자부터 질문으로" in server.NEED_FIRST          # 12/22 15:30: 왜 묻는지가 질문 앞에 나갔다
     saved = server.save_client_profile("kakao", "u", priority="price")
     assert saved["next_step"] == server.PRIORITY_SAVED_NEXT and server.NEED_FIRST in saved["next_step"]
     assert "next_step" not in server.save_client_profile("kakao", "u", display_name="아버지")
