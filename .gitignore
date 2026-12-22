@@ -40,3 +40,4 @@ kakao-bridge/.dev.vars
 kakao-bridge-vps/.venv/
 kakao-bridge-vps/__pycache__/
 kakao-bridge-vps/bridge.env
+__pycache__/
