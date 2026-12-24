@@ -28,6 +28,8 @@ preferences:
   brands_ok: []
   brands_avoid: []
   price_sensitivity: medium    # low | medium | high
+  priority: ""                 # 고르는 기준: "" (모름) | same (똑같은 게 중요) | price (싼 게 중요). 말로 바꿀 수 있다
+  priority_asked_on: ""        # 고르는 기준을 물어본 날. ask_priority 가 채운다. 채워지면 다시 묻지 않는다(평생 한 번)
 
 shopping_rules:
   default_deadline_days: null  # null: 사용자가 급하다는 말이나 날짜를 꺼냈을 때만 기한을 다룬다(묻지 않음) / 숫자면 기본값
