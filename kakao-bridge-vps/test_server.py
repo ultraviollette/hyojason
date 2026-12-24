@@ -1062,7 +1062,7 @@ def _cand_reply(n: int) -> str:
 @pytest.mark.parametrize("n", [1, 2, 3])
 def test_quick_replies_for_numbered_candidates(n) -> None:
     body = kakao_reply_body(_cand_reply(n))
-    assert _quick_labels(body) == [f"{i}번으로 할게요" for i in range(1, n + 1)] + ["다른 걸로 찾아줘"]
+    assert _quick_labels(body) == [f"{i}번으로 할게요" for i in range(1, n + 1)] + ["다른 걸로 찾아줘", "더 싼 걸로 찾아줘"]
     for q in body["template"]["quickReplies"]:
         assert q["action"] == "message" and q["messageText"] == q["label"]     # 누르면 그 말이 그대로 간다
     assert "outputs" in body["template"] and body["template"]["outputs"][-1]["textCard"]["buttons"]
@@ -1073,12 +1073,12 @@ def test_quick_replies_with_coupang_search_button() -> None:
             f"1) 텀블러 · 지금 약 12,500원\n\n쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: {P1}")
     body = kakao_reply_body(plus)
     assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 11번가에서 보기"]
-    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "다른 걸로 찾아줘"]     # 카드 버튼 순서와 같게
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "다른 걸로 찾아줘", "더 싼 걸로 찾아줘"]     # 카드 버튼 순서와 같게
     only = (f"{DISCLOSURE}\n쿠팡에서는 딱 맞는 걸 제가 짚지 못했어요. '쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면이 열려요.\n"
             f"쿠팡 검색: {SEARCH_SHORT}")
     assert _quick_labels(kakao_reply_body(only)) == ["쿠팡에서 골랐어요"]
     coupang_products = f"{DISCLOSURE}\n1) 핸드크림 · 지금 약 19,000원\n1번 쿠팡: {AFF}\n2번 쿠팡: {AFF2}"
-    assert _quick_labels(kakao_reply_body(coupang_products)) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+    assert _quick_labels(kakao_reply_body(coupang_products)) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘", "더 싼 걸로 찾아줘"]
 
 
 def test_quick_replies_for_confirm_questions_only_yes_no_forms() -> None:
@@ -1115,6 +1115,25 @@ def test_priority_question_gets_two_quick_replies_and_is_always_sent() -> None:
     assert ack_text("싼 게 중요해요") == QUICK_ACK                       # 누르면 바로 찾는다
 
 
+def test_price_offer_after_recording_gets_two_quick_replies() -> None:
+    """12/22: 싼 걸 자주 고르신 분께 여쭤보는 답. "내가 고른 물건" 대신 답 두 개를 붙이고, 처리 중 새 메시지가 와도 보낸다."""
+    text = ("네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.\n"
+            "요즘 싼 걸 자주 고르시네요. 앞으로 싼 것부터 볼까요?")
+    assert strip_self_talk(text) == (text, 0)
+    assert _quick_labels(kakao_reply_body(text)) == ["네, 싼 것부터요", "아니요, 지금처럼요"]
+    assert not is_question_reply(text)
+    for word in ("네, 싼 것부터요", "아니요, 지금처럼요"):
+        assert len(word) <= QUICK_LABEL_MAX and ack_text(word) == ACK_SHORT
+    assert _quick_labels(kakao_reply_body("네, 앞으로 싼 것부터 찾아 드릴게요.")) == []
+
+
+def test_same_offer_after_recording_gets_two_quick_replies() -> None:
+    text = "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요.\n앞으로도 똑같은 것부터 볼까요?"
+    assert strip_self_talk(text) == (text, 0) and not is_question_reply(text)
+    assert _quick_labels(kakao_reply_body(text)) == ["네, 똑같은 것부터요", "아니요, 지금처럼요"]
+    assert len("네, 똑같은 것부터요") <= QUICK_LABEL_MAX and ack_text("네, 똑같은 것부터요") == ACK_SHORT
+
+
 def test_price_first_answer_keeps_search_button_first() -> None:
     """12/22: 싼 게 중요한 분의 답: 쿠팡 검색 버튼 → 쿠팡 상품 후보 둘."""
     text = ("'쿠팡에서 찾아보기' 버튼을 누르면 쿠팡 검색 화면에서 다른 것도 비교해 보실 수 있어요.\n"
@@ -1123,7 +1142,7 @@ def test_price_first_answer_keeps_search_button_first() -> None:
             "1번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=1\n2번 쿠팡: https://link.coupang.com/re/AFFSDP?pageKey=2")
     body = kakao_reply_body(text)
     assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 쿠팡에서 보기", "2번 쿠팡에서 보기"]
-    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘", "똑같은 걸로 찾아줘"]   # 이미 싼 순서
 
 
 def test_no_quick_replies_for_unnumbered_links() -> None:
@@ -1131,7 +1150,7 @@ def test_no_quick_replies_for_unnumbered_links() -> None:
 
 
 def test_quick_labels_are_short_and_callback_log_has_count(caplog) -> None:
-    for label in ("9번으로 할게요", "다른 걸로 찾아줘", "쿠팡에서 골랐어요", "네, 그거요", "새로 찾아줘"):
+    for label in ("더 싼 걸로 찾아줘", "똑같은 걸로 찾아줘", "9번으로 할게요", "다른 걸로 찾아줘", "쿠팡에서 골랐어요", "네, 그거요", "새로 찾아줘"):
         assert len(label) <= QUICK_LABEL_MAX
     reply = _cand_reply(2)
 
@@ -1156,8 +1175,8 @@ def test_quick_labels_are_short_and_callback_log_has_count(caplog) -> None:
 
     with caplog.at_level(logging.INFO, logger="hyojason.bridge"):
         callbacks = asyncio.run(run())
-    assert _quick_labels(callbacks[0]) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
-    assert "outcome=ok quick=3" in caplog.text
+    assert _quick_labels(callbacks[0]) == ["1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘", "더 싼 걸로 찾아줘"]
+    assert "outcome=ok quick=4" in caplog.text
 
 
 
@@ -1168,7 +1187,7 @@ def test_quick_order_matches_card_buttons_12_01() -> None:
              f"쿠팡 검색: {SEARCH_SHORT}\n1번 11번가: {P1}\n2번 11번가: https://www.11st.co.kr/products/9")
     body = kakao_reply_body(reply)
     assert [label for label, _ in _buttons(body)] == ["쿠팡에서 찾아보기", "1번 11번가에서 보기", "2번 11번가에서 보기"]
-    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘"]
+    assert _quick_labels(body) == ["쿠팡에서 골랐어요", "1번으로 할게요", "2번으로 할게요", "다른 걸로 찾아줘", "더 싼 걸로 찾아줘"]
 
 
 # ---------- 고르신 물건 목록 → listCard, 들어오는 길, 즉시 응답 문구 (2026-12-02) ----------
@@ -1247,7 +1266,7 @@ def test_recorded_reply_gets_my_chosen_quick_reply(reply) -> None:
     ("내가 고른 물건", ACK_CHOSEN_LIST), ("  고른 물건 6번부터 ", ACK_CHOSEN_LIST),
     ("1번으로 할게요", ACK_SHORT), ("12번으로 할게요", ACK_SHORT), ("쿠팡에서 골랐어요", ACK_SHORT),
     ("쿠팡에서만", ACK_SHORT), ("다른 데서도", ACK_SHORT), ("쿠팡 안 써요", ACK_SHORT), ("네, 그거요", ACK_SHORT),
-    ("새로 찾아줘", QUICK_ACK), ("다른 걸로 찾아줘", QUICK_ACK), ("내가 고른 물건 보여줘", QUICK_ACK),
+    ("더 싼 걸로 찾아줘", QUICK_ACK), ("똑같은 걸로 찾아줘", QUICK_ACK), ("새로 찾아줘", QUICK_ACK), ("다른 걸로 찾아줘", QUICK_ACK), ("내가 고른 물건 보여줘", QUICK_ACK),
     ("1번으로 할게요!", QUICK_ACK), ("살색 내의", QUICK_ACK),
 ])
 def test_ack_text_exact_words_only(said, ack) -> None:
@@ -1440,6 +1459,36 @@ def test_other_after_30_minutes_lists_all_and_keeps_original_request() -> None:
     assert other.endswith("그때 사용자가 한 말로 같은 물건을 다시 찾고, 이 후보들은 뺀다.]")
     choose = _notes(h.calls[2])[1]
     assert "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\"." in choose          # 바로가기 말이 아니라 처음 요청
+
+
+def test_cheaper_after_30_minutes_keeps_the_wish_for_later_choice() -> None:
+    """12/22: "더 싼 걸로 찾아줘"는 요청에 뜻을 더하는 말이라, 30분 뒤 고르실 때도 안내에 남아 asked_cheap 을 알 수 있다."""
+    h = _Hermes([WEB_REPLY, COUPANG_REPLY, "네, 1번으로 적어 뒀어요. 다음에 또 찾으실 때 이걸로 먼저 보여 드릴게요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 2 * 3600
+        await send("더 싼 걸로 찾아줘")
+        clock.t += 2 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    cheaper = _notes(h.calls[1])[1]
+    assert "그때 드린 후보: 1) 스킨 보디수트" in cheaper and "더 싼 걸로 찾아줘' 대로 다시 찾는다" in cheaper and "이 후보들은 뺀다" not in cheaper
+    assert "그때 사용자가 한 말: \"살구색 보디수트 찾아줘\" / \"더 싼 걸로 찾아줘\"." in _notes(h.calls[2])[1]
+
+
+def test_same_after_30_minutes_keeps_the_wish_for_later_choice() -> None:
+    h = _Hermes([COUPANG_REPLY, WEB_REPLY, "네, 1번으로 적어 뒀어요."])
+
+    async def steps(send, clock):
+        await send("치약 찾아줘")
+        clock.t += 2 * 3600
+        await send("똑같은 걸로 찾아줘")
+        clock.t += 2 * 3600
+        await send("1번으로 할게요")
+    _run_clock(h, steps)
+    assert _notes(h.calls[1])[1].endswith("'똑같은 걸로 찾아줘' 대로 한다.]")
+    assert "그때 사용자가 한 말: \"치약 찾아줘\" / \"똑같은 걸로 찾아줘\"." in _notes(h.calls[2])[1]
 
 
 def test_confirm_answer_after_30_minutes() -> None:
@@ -1646,3 +1695,61 @@ def test_self_talk_is_removed_from_hermes_reply_and_log_has_no_text(caplog) -> N
     with caplog.at_level("INFO"):
         assert asyncio.run(run()) == ASK_SIZE
     assert "path=self_talk removed=1" in caplog.text and "물어야" not in caplog.text
+
+
+# ---------- 영어로 쓴 속생각 빼기(12/22) ----------
+from server import EMPTY_MSG, strip_english_talk  # noqa: E402
+
+CONFIRM_Q = "지난번 쌀 소면 맞으세요?"
+LEAK = "There's a chosen record for 쌀 소면, so start with the confirm phrase."
+
+
+@pytest.mark.parametrize("raw,want", [
+    (f"{LEAK}\n\n{CONFIRM_Q}", CONFIRM_Q),                                                    # 16:12 실화면
+    (f"{LEAK} {CONFIRM_Q}", CONFIRM_Q),
+    (f"{LEAK}{CONFIRM_Q}", CONFIRM_Q),
+    (f"Start with the confirm phrase: {CONFIRM_Q}", CONFIRM_Q),
+    (f'Start with the confirm phrase: "{CONFIRM_Q}"', CONFIRM_Q),
+    (f"The user wants 쌀 소면. Priority is already set.\nLet me ask.\n\n{CONFIRM_Q}", CONFIRM_Q),
+    (f"Should I ask the size first?\n{ASK_SIZE}", ASK_SIZE),
+    (f"**Now I need to confirm the item**\n{CONFIRM_Q}", CONFIRM_Q),
+    ("네, 1번으로 적어 뒀어요.\n\nI've recorded it as chosen.", "네, 1번으로 적어 뒀어요."),         # 답 뒤에 붙은 것
+])
+def test_english_talk_is_removed(raw, want) -> None:
+    out, n = strip_english_talk(raw)
+    assert out == want and n >= 1
+
+
+@pytest.mark.parametrize("text", [
+    "지난번 MegRhythm Steam Eye Mask 유자향 맞으세요?", "지난번 Bath and Body Works in the Stars 맞으세요?",
+    "CR2032인가요, AA인가요, AAA인가요?", "Dr. Jart+ Cicapair 크림으로 보여요.", "Johnson & Johnson Co. 로션이에요.",
+    "SONY WH-1000XM5 헤드폰이요?", "The North Face", "Crest 3D White", "사진에 'Made in Japan for the best' 라고 적혀 있어요.",
+    f"1) The North Face Jacket for Men and Women · M · 지금 약 99,000원\n   무료배송\n1번 11번가: {P1}",
+    f"Head & Shoulders with the Mint · 지금 약 9,900원\n공식몰: {P1}",
+    ASK_SIZE, REORDER_REPLY, CHOSEN_TEXT, FAIL_MSG, HOWTO_MSG, DISCLOSURE, _cand_reply(3), WEB_REPLY, COUPANG_REPLY, "",
+])
+def test_product_names_links_and_prices_stay(text) -> None:
+    assert strip_english_talk(text) == (text, 0)
+
+
+def _ask(reply: str) -> str:
+    async def run() -> str:
+        async def handler(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"output": [{"type": "message", "content": [{"type": "output_text", "text": reply}]}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await ask_hermes(Settings(hermes_api_url=HERMES, **FAST), client, "u", "쌀 소면 찾아줘", [], "c")
+    return asyncio.run(run())
+
+
+def test_leak_is_gone_from_kakao_answer_and_buttons_come_back(caplog) -> None:
+    """영어가 앞에 있으면 첫 줄이 확인 질문이 아니라서 바로가기도 붙지 않았다."""
+    with caplog.at_level("INFO"):
+        out = _ask(f"{LEAK}\n\n{CONFIRM_Q}")
+    assert out == CONFIRM_Q and _quick_labels(kakao_reply_body(out)) == ["네, 그거요", "새로 찾아줘"]
+    assert "path=self_talk removed=0 english=1" in caplog.text and "chosen record" not in caplog.text
+
+
+def test_all_english_never_becomes_an_empty_answer() -> None:
+    assert _ask("Let me search.") == EMPTY_MSG
+    long = "The user has already received the answer, so there is nothing more to do for this request."
+    assert _ask(long) == long and is_non_user_reply(long)          # 뒤에서 FAIL_MSG 로 바뀐다(로그 non_user_reply)

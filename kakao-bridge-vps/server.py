@@ -120,9 +120,10 @@ async def ask_hermes(s: Settings, client: httpx.AsyncClient, kakao_user_id: str,
     data = r.json()
     if Path(s.hermes_shape_flag).expanduser().exists():
         log.info(hermes_shape_line(data))
-    reply, removed = strip_self_talk(extract_text(data))
-    if removed:                      # 문장 내용은 남기지 않는다
-        log.info("path=self_talk removed=%d", removed)
+    reply, english = strip_english_talk(extract_text(data))
+    reply, removed = strip_self_talk(reply)
+    if removed or english:           # 문장 내용은 남기지 않는다
+        log.info("path=self_talk removed=%d english=%d", removed, english)
     return reply or EMPTY_MSG
 
 
@@ -225,6 +226,62 @@ def strip_self_talk(text: str) -> tuple[str, int]:
         return text, 0
     out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     return (out, removed) if out else (text, 0)
+
+
+# ---------- 영어로 쓴 속생각 빼기 ----------
+# 12/22 16:12 실사용: "지난번 쌀 소면 맞으세요?" 앞에 "There's a chosen record for 쌀 소면, so start with the confirm phrase."가 나갔다.
+# Hermes 0.19.0 소스에서 다시 확인: 생각(thinking)은 따로 두고(agent/transports/anthropic.py), 도구를 부르며 쓴 글도 응답에 넣지 않는다.
+# 모델이 마지막 답의 글로 쓴 것이라 "마지막 답만 고르기"로는 막을 수 없다. 말 하나하나가 아니라 "영어 문장인지"로 본다.
+# 영어 문장: 영어 문법 말(the, so, with…)이 둘 이상이고 영문이 한글보다 많거나, 한글 없이 소문자 낱말이 있고 마침표로 끝나는 것.
+# 상품 이름·모델명은 문법 말이 거의 없고 마침표로 끝나지 않는다. 주소·번호 줄·값이 있는 줄, 한국어 존댓말로 끝나는 문장은 건드리지 않는다.
+_EN_WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
+_EN_GRAMMAR = frozenset(
+    "the a an is are was were be been to so for with and or but of in on at from by as not no yet this that these it its i i'm i'll i've "
+    "let let's me my we you your he she they them his her their user user's there there's here first then now next need needs should will "
+    "must can has have had already before after just since because if when which what do does did don't doesn't didn't ask asked".split())
+_EN_KEEP_LINE = re.compile(r"https?://|^\s*\d+\s*[).번]|\d\s*원|·", re.I)
+_KO_POLITE_END = re.compile(r"(요|죠|까|니다)[\s\"'”’)*.!?？~]*$")
+_EN_GAP = re.compile(r"(?<=[.!?？])[ \t]+|(?<=[A-Za-z][.!?])(?=[가-힣])")
+_EN_LEAD = re.compile(r"^([^가-힣]+:)\s*[\"'“‘]?(?=[가-힣])")
+
+
+def is_english_talk(sentence: str) -> bool:
+    s = sentence.strip().strip("*_>-# ")
+    words = [w.replace("’", "'") for w in _EN_WORD.findall(s)]
+    if _KO_POLITE_END.search(s):
+        return False
+    h, total = hangul_ratio(s)
+    if len(words) >= 3 and total - h > h and len({w.lower() for w in words} & _EN_GRAMMAR) >= 2:
+        return True
+    return h == 0 and len(words) >= 2 and s[-1:] in ".!?:" and any(w[0].islower() for w in words)
+
+
+def strip_english_talk(text: str) -> tuple[str, int]:
+    """답 어디에 있든 영어로 쓴 설명 문장을 뺀다. 반환: (글, 뺀 문장 수).
+    남는 한국어가 없으면: 긴 영어 글은 원문 그대로 두어 is_non_user_reply 가 막게 하고, 짧으면 ""(부르는 쪽이 EMPTY_MSG 를 보낸다)."""
+    lines, removed = [], 0
+    for line in (text or "").split("\n"):
+        if _EN_KEEP_LINE.search(line) or not _LATIN.search(line):
+            lines.append(line)
+            continue
+        kept, sentences, cut = [], _EN_GAP.split(line), 0
+        for sentence in sentences:
+            if is_english_talk(sentence):
+                cut += 1
+                continue
+            lead = _EN_LEAD.match(sentence)            # "Start with the phrase: 지난번 … 맞으세요?" → 한국어만
+            if lead and is_english_talk(lead.group(1)):
+                cut += 1
+                sentence = sentence[lead.end():].rstrip("\"'”’")
+            kept.append(sentence)
+        removed += cut
+        lines.append(" ".join(kept) if cut else line)
+    if not removed:
+        return text, 0
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if not _HANGUL.search(out):
+        return (text, 0) if is_non_user_reply(text) else ("", removed)
+    return out, removed
 
 
 def extract_text(data: Any) -> str:
@@ -480,6 +537,12 @@ def link_buttons(links: list[tuple[str, str | None]]) -> list[dict[str, str]]:
 # label 글자 수 제한은 문서에 없다(확인 필요). 버튼 이름 제한(14자)보다 짧게 쓴다.
 QUICK_CHOOSE = "{n}번으로 할게요"
 QUICK_OTHER = "다른 걸로 찾아줘"
+# 누르면 같은 물건을 이번에만 더 싼 것부터 다시 찾는다(12/22 의뢰인 결정). 이미 싼 순서로 드린 답(PRICE_SORTED_MARK)에는 대신 QUICK_SAME 을 붙인다.
+# 요청에 뜻을 더하는 말이라 _BUTTON_WORDS 에 넣지 않는다: 30분 뒤 "N번으로 할게요"를 누르셔도 싼 걸 찾으셨다는 것이 안내에 남는다.
+QUICK_CHEAPER = "더 싼 걸로 찾아줘"
+# 싼 순서로 드린 답에서 누르면 이번에만 똑같은 것 기준으로 다시 찾는다(12/22 의뢰인 결정). "앞으로 똑같은 걸로"라고 말하지 않고도 돌아갈 길이다.
+QUICK_SAME = "똑같은 걸로 찾아줘"
+PRICE_SORTED_MARK = "쿠팡 검색 화면에서 다른 것도 비교"   # MCP server.PRICE_LINK_LINE 의 일부
 QUICK_COUPANG_CHOSEN = "쿠팡에서 골랐어요"
 QUICK_YES = "네, 그거요"
 QUICK_NEW = "새로 찾아줘"
@@ -487,6 +550,10 @@ QUICK_NEW = "새로 찾아줘"
 QUICK_SHOP_MODES = ("쿠팡에서만", "다른 데서도", "쿠팡 안 써요")
 # 고르는 기준 질문("똑같은 게 중요하세요, 싼 게 중요하세요?")의 바로가기(12/22 의뢰인 결정). 누르면 그 기준으로 바로 찾으므로 즉시 응답은 QUICK_ACK.
 QUICK_PRIORITIES = ("똑같은 게 중요해요", "싼 게 중요해요")
+# 싼 걸 자주 고르신 분께 여쭤보는 질문("… 앞으로 싼 것부터 볼까요?")의 바로가기(12/22 의뢰인 결정). MCP server.PRICE_OFFER_YES·NO 와 같다.
+QUICK_PRICE_OFFER = ("네, 싼 것부터요", "아니요, 지금처럼요")
+# "똑같은 걸로 찾아줘"로 찾아 고르신 분께 여쭤보는 질문("… 앞으로도 똑같은 것부터 볼까요?")의 바로가기. MCP server.SAME_OFFER_YES·PRICE_OFFER_NO 와 같다.
+QUICK_SAME_OFFER = ("네, 똑같은 것부터요", "아니요, 지금처럼요")
 QUICK_MAX = 10
 QUICK_LABEL_MAX = 14
 # MCP profiles.confirm_phrase 의 예/아니오 꼴: "지난번 ○○ 맞으세요?"(chosen), "지난번에 찾아 드렸던 ○○ 말씀이세요?"(found+same).
@@ -504,16 +571,23 @@ def _quick(label: str) -> dict[str, str]:
 
 def quick_replies_for(text: str) -> list[dict[str, str]]:
     """답 내용을 보고 바로가기 버튼을 정한다. 에이전트 글은 바꾸지 않는다.
-    - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘"
+    - 번호 붙은 상품 버튼이 있는 답: 버튼에 붙는 후보 번호마다 "N번으로 할게요" + "다른 걸로 찾아줘" + "더 싼 걸로 찾아줘"
+      (맨 뒤에 두어 원래 있던 바로가기의 자리를 바꾸지 않는다. 이미 싼 순서로 드린 답에는 "더 싼 걸로" 대신 "똑같은 걸로 찾아줘")
     - "쿠팡에서 찾아보기"(쿠팡 검색 버튼)가 있는 답: "쿠팡에서 골랐어요"를 맨 앞에 더한다(카드 버튼 순서와 같게)
     - 확인 질문 답(첫 줄이 confirm_phrase 의 예/아니오 꼴, 링크 없음): "네, 그거요", "새로 찾아줘"
     - 쇼핑 방식 질문이 붙은 답: "쿠팡에서만", "다른 데서도", "쿠팡 안 써요"만(후보 바로가기는 붙이지 않는다)
     - 고르는 기준 질문만 있는 답: "똑같은 게 중요해요", "싼 게 중요해요"만. 다른 질문이 섞였으면 붙이지 않는다
       (12/22 실사용: 바로가기만 누르셔서 건전지 크기를 답하지 못하셨다. 글로 모두 답하시게 한다)
+    - "적어 뒀어요" 뒤에 싼 것부터 볼지 여쭤본 답: "네, 싼 것부터요", "아니요, 지금처럼요"만
+    - 똑같은 것부터 볼지 여쭤본 답: "네, 똑같은 것부터요", "아니요, 지금처럼요"만
     - 그 밖의 답: 붙이지 않는다"""
     if PRIORITY_QUESTION_MARK in text:
         alone = text.count("?") + text.count("？") == 1
         return [_quick(x) for x in QUICK_PRIORITIES] if alone else []
+    if PRICE_OFFER_MARK in text:
+        return [_quick(x) for x in QUICK_PRICE_OFFER]
+    if SAME_OFFER_MARK in text:
+        return [_quick(x) for x in QUICK_SAME_OFFER]
     if PAYMENT_QUESTION_MARK in text:
         return [_quick(x) for x in QUICK_SHOP_MODES]
     body, links = split_links(text)
@@ -529,6 +603,7 @@ def quick_replies_for(text: str) -> list[dict[str, str]]:
     labels = ([QUICK_COUPANG_CHOSEN] if search else []) + [QUICK_CHOOSE.format(n=n) for n in numbers]
     if numbers:
         labels.append(QUICK_OTHER)
+        labels.append(QUICK_SAME if PRICE_SORTED_MARK in text else QUICK_CHEAPER)
     return [_quick(x) for x in labels[:QUICK_MAX]]
 
 
@@ -539,7 +614,7 @@ def ack_text(text: str, has_images: bool = False) -> str:
         return QUICK_ACK
     if t == QUICK_MY_CHOSEN or _ACK_CHOSEN_MORE.match(t):
         return ACK_CHOSEN_LIST
-    if _ACK_CHOOSE.match(t) or t in (QUICK_COUPANG_CHOSEN, *QUICK_SHOP_MODES, QUICK_YES):
+    if _ACK_CHOOSE.match(t) or t in (QUICK_COUPANG_CHOSEN, *QUICK_SHOP_MODES, QUICK_YES, *QUICK_PRICE_OFFER, *QUICK_SAME_OFFER):
         return ACK_SHORT
     return QUICK_ACK
 
@@ -799,15 +874,19 @@ BRIDGE_NOTE = ("[브릿지 안내: 직전 당신의 답은 사용자에게 전�
 PAYMENT_QUESTION_MARK = "쿠팡에서만 사세요"
 # MCP server.PRIORITY_QUESTION(고르는 기준 질문) 문구. 평생 한 번만 묻는 질문이라 이 답도 보내지 않기 대상에서 뺀다.
 PRIORITY_QUESTION_MARK = "싼 게 중요하세요"
+# MCP server.PRICE_OFFER_QUESTION 문구. 여쭤본 날이 이미 적혀 한동안 다시 묻지 않으므로 이 답도 보낸다.
+PRICE_OFFER_MARK = "앞으로 싼 것부터 볼까요"
+SAME_OFFER_MARK = "앞으로도 똑같은 것부터 볼까요"     # MCP server.SAME_OFFER_QUESTION
 _ANY_URL = re.compile(r"https?://", re.I)
 _FAKE_NOTE = re.compile(r"\[\s*브릿지\s*안내")
 
 
 def is_question_reply(text: str) -> bool:
-    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 평생 한 번만 묻는 질문(결제·고르는 기준)이 아니다.
+    """보내지 않아도 되는 질문형 답: 원문에 주소가 없고, 물음표가 있고, 다시 묻지 않는 질문(결제·고르는 기준·싼 것·똑같은 것부터 볼지)이 아니다.
     원문 기준이라 차단 도메인 링크만 있던 답도 '후보가 있던 답'으로 본다(결제 질문 기회 asked_on 보호)."""
     return (not _ANY_URL.search(text) and ("?" in text or "？" in text)
-            and PAYMENT_QUESTION_MARK not in text and PRIORITY_QUESTION_MARK not in text)
+            and not any(q in text for q in (PAYMENT_QUESTION_MARK, PRIORITY_QUESTION_MARK, PRICE_OFFER_MARK,
+                                              SAME_OFFER_MARK)))
 
 
 def is_links_only(text: str) -> bool:
@@ -872,7 +951,7 @@ RECALL_SAID_CHARS = 200        # 메시지 하나의 글자 수 상한
 RECALL_NAME_CHARS = 100        # 후보 이름 줄 글자 수 상한
 _CANDIDATE_LINE = re.compile(r"^\s*([1-9])\)\s*(\S.*)$")   # 본문의 "1) 제품 이름 · 옵션 · 가격"
 _BUTTON_WORDS = {QUICK_OTHER, QUICK_COUPANG_CHOSEN, QUICK_YES, QUICK_NEW, QUICK_MY_CHOSEN, *QUICK_SHOP_MODES,
-                 *QUICK_PRIORITIES}
+                 *QUICK_PRIORITIES, *QUICK_PRICE_OFFER, *QUICK_SAME_OFFER}
 
 IDLE_NOTE = ("[브릿지 안내: 마지막 대화 후 {ago} 지났다. 앞에서 드린 값·재고·링크는 지금과 다를 수 있으니 그대로 다시 쓰지 말고, "
              "필요하면 다시 찾는다. 다만 고르신 것을 기록하는 일(7-a)과 확인받은 지난 물건 다시 드리기(1-d)는 SKILL 대로 다시 찾지 않고 한다.]")
@@ -881,6 +960,9 @@ CHOOSE_NOTE = (_RECALL_HEAD + " 그 답의 {n}번 후보: {cand}. 이것을 바�
 COUPANG_CHOSEN_NOTE = (_RECALL_HEAD + " 그 답에는 '쿠팡에서 찾아보기' 버튼이 있었다. SKILL 7-a 대로 그때 사용자가 한 말로 쿠팡에서 고르신 것을 "
                        "기록한다. 다시 찾지 않는다.]")
 OTHER_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 다시 찾고, 이 후보들은 뺀다.]")
+CHEAPER_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 SKILL 7-a 의 '더 싼 걸로 찾아줘' 대로 다시 찾는다. "
+                "그때 값은 지금과 다를 수 있으니 그때 값과 견줘 더 싸다고 말하지 않는다.]")
+SAME_NOTE = (_RECALL_HEAD + " 그때 드린 후보: {cands}. 그때 사용자가 한 말로 같은 물건을 SKILL 7-a 의 '똑같은 걸로 찾아줘' 대로 한다.]")
 CONFIRM_NOTE = (_RECALL_HEAD + " 그 질문의 답으로 보고 SKILL 1단계 확인 질문 뒤 흐름(맞으면 1-d, 새로 찾으면 처음부터)을 따른다.]")
 COUPANG_ITEM_RULE = ("(쿠팡 상품 후보: 쿠팡 기록 규칙대로 name 은 그때 사용자가 한 말에서, seller=\"쿠팡\", "
                      "쿠팡 상품명·주소·가격은 기록하지 않는다)")
@@ -1023,7 +1105,7 @@ def recall_notes(recall: Recall, user_id: str, batch: list["Incoming"]) -> tuple
         notes.append(IDLE_NOTE.format(ago=ago_text(gap)))
         kinds.append("idle")
     word = next((m.text.strip() for m in reversed(batch)
-                 if _ACK_CHOOSE.match(m.text.strip()) or m.text.strip() in (QUICK_COUPANG_CHOSEN, QUICK_OTHER,
+                 if _ACK_CHOOSE.match(m.text.strip()) or m.text.strip() in (QUICK_COUPANG_CHOSEN, QUICK_OTHER, QUICK_CHEAPER, QUICK_SAME,
                                                                              QUICK_YES, QUICK_NEW)), "")
     now = recall._now()
     if word in (QUICK_YES, QUICK_NEW):
@@ -1047,11 +1129,11 @@ def recall_notes(recall: Recall, user_id: str, batch: list["Incoming"]) -> tuple
     elif word == QUICK_COUPANG_CHOSEN:
         if a.coupang_search:
             note = COUPANG_CHOSEN_NOTE.format(**head)
-    else:                                  # 다른 걸로 찾아줘
+    else:                                  # 다른 걸로 찾아줘 / 더 싼 걸로 찾아줘 / 똑같은 걸로 찾아줘
         cands = [f"{c.number}) {_cand_text(c)}" for c in a.candidates]
         if a.coupang_search:
             cands.append("쿠팡 검색 버튼")
-        note = OTHER_NOTE.format(**head, cands="; ".join(cands))
+        note = {QUICK_CHEAPER: CHEAPER_NOTE, QUICK_SAME: SAME_NOTE}.get(word, OTHER_NOTE).format(**head, cands="; ".join(cands))
     if note:
         notes.append(note)
         kinds.append("last_candidates")
