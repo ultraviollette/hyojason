@@ -283,7 +283,7 @@ callback `outcome` 값:
 - 네이버 쇼핑 검색 API 는 2026-07-31 에 종료됐다. 경로는 지우지 않고 주석만 달았다.
   - `mcp/shopping_tools/naver.py` 모듈 설명과 `NAVER_URL`
   - `mcp/shopping_tools/server.py` 의 `_naver_provider` 와 `SEARCH_PROVIDERS` 의 naver 줄
-- `make_search_links` 의 네이버쇼핑 검색 링크(m.search.naver.com)는 이 API 가 아니다.
+- `make_search_links` 의 네이버쇼핑 검색 링크(msearch.shopping.naver.com)는 이 API 가 아니다.
 
 ### 2-4. 후보 페이지 확인 (`check_candidates`, `mcp/shopping_tools/server.py`)
 - 웹 검색 후보(3-b·1-c)를 답에 내기 전에 부른다. `candidates=[{url, title, mall}]`, 최대 `MAX_CHECK=3`. `client_id`(로그의 naver_rule 용), `attempt`(1 또는 2).
@@ -481,10 +481,11 @@ callback `outcome` 값:
 - 왜: 11번가·스마트스토어 상품을 공식 API 로 찾을 수 없다. 네이버 쇼핑 검색 API 는 종료됐고, 11번가 Open API 는 서비스 등록 화면이
   "OpenAPI 서비스는 판매자(셀러)만 이용 가능합니다."로 막는다(12/22 의뢰인 화면). 그래서 검색 화면을 열어 직접 견주시게 한다.
 - 누구: `places` 에 네이버가 있고 쇼핑 방식이 coupang_only 가 아닌 분(priority 와 상관없음). place_rules 에 실린다.
-- 무엇: 새로 찾아 후보를 드리는 답과 못 찾은 답의 링크 줄 맨 아래에 `네이버쇼핑: <make_search_links 의 naver_shopping>`. 브릿지가 m.search.naver.com 주소를 "네이버에서 찾아보기" 버튼으로 만든다.
+- 무엇: 새로 찾아 후보를 드리는 답과 못 찾은 답의 링크 줄 맨 아래에 `네이버쇼핑: <make_search_links 의 naver_shopping>`. 브릿지가 msearch.shopping.naver.com 주소를 "네이버에서 찾아보기" 버튼으로 만든다.
 - 후보 수: 카드 버튼이 3개까지라 쿠팡 검색 버튼이 있으면 후보 1개, 없으면 최대 2개로 줄인다. 에이전트가 후보를 더 쓰면 브릿지가 앞 3개만 버튼으로 만들어 네이버 버튼이 빠진다(전과 같은 동작).
 - 바로가기 "네이버에서 골랐어요"는 없다(정하지 않음).
 - (12/24) main 을 합쳤다. 원하는 값 아래로 못 찾은 답(2-10)에는 이 버튼도 붙이지 않는다.
+- (12/24) 주소를 네이버 통합검색의 쇼핑 탭에서 네이버 가격비교 검색(msearch.shopping.naver.com/search/all?query=)으로 바꿨다. 통합검색 쪽 결과가 변변치 않다는 의뢰인 의견. 공식 안내 문서는 찾지 못했고, 의뢰인이 맥 브라우저에서 열어 결과가 나오는 것을 확인했다.
 - 확인 필요: 폰 카카오톡에서 버튼이 네이버 쇼핑 검색 화면으로 열리는지, 실제 모델이 후보 수를 지키는지.
 - VPS: 브릿지·Hermes 재시작과 `~/.hermes/` 의 SKILL 사본 갱신이 필요하다(사용자가 한다).
 

@@ -839,7 +839,7 @@ ASK_PAYMENT_NOTE = (f"후보와 링크를 모두 담은 그 답의 맨 끝에 '{
                     "save_client_profile 의 shop_mode(coupang_only / coupang_plus / no_coupang)로 저장한 뒤 한 줄로만 답한다: "
                     + " / ".join(f"{k} → '{v}'" for k, v in SHOP_MODE_ANSWERS.items()) + ".")
 # 쿠팡 검색 링크는 카카오 인앱 브라우저에서 www·m 주소 모두 "사용권한이 없습니다"로 막혀 링크 대신 검색어만 준다.
-NAVER_SHOP_SEARCH = "https://m.search.naver.com/search.naver?where=m_shop&query="
+NAVER_SHOP_SEARCH = "https://msearch.shopping.naver.com/search/all?query="
 
 
 @mcp.tool()

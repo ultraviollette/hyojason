@@ -420,10 +420,10 @@ def is_coupang_search_link(url: str) -> bool:
     return (parts.hostname or "").rstrip(".") == COUPANG_PARTNERS_HOST and parts.path.startswith("/a/")
 
 
-# 네이버 쇼핑 검색 화면(MCP make_search_links 의 naver_shopping, "https://m.search.naver.com/search.naver?where=m_shop&…").
+# 네이버 쇼핑 검색 화면(MCP make_search_links 의 naver_shopping, "https://msearch.shopping.naver.com/search/all?query=…").
 # 상품이 아니라 검색 화면이라 "보기" 대신 "찾아보기"로 쓴다(2026-12-22). MCP NAVER_BUTTON_LINE 의 버튼 이름과 같아야 한다.
 NAVER_SEARCH_LABEL = "네이버에서 찾아보기"
-NAVER_SEARCH_HOST = "m.search.naver.com"
+NAVER_SEARCH_HOST = "msearch.shopping.naver.com"
 
 
 def is_naver_search_link(url: str) -> bool:
