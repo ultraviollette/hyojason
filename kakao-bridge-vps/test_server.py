@@ -1753,3 +1753,85 @@ def test_all_english_never_becomes_an_empty_answer() -> None:
     assert _ask("Let me search.") == EMPTY_MSG
     long = "The user has already received the answer, so there is nothing more to do for this request."
     assert _ask(long) == long and is_non_user_reply(long)          # 뒤에서 FAIL_MSG 로 바뀐다(로그 non_user_reply)
+
+
+# ---------- 비쌀 때 원하는 값 묻기 (2026-12-24) ----------
+from server import _BUDGET_ANSWER, _EXPENSIVE, budget_labels, shown_price  # noqa: E402
+
+BUDGET_Q = "얼마쯤이면 괜찮으세요?"
+CHEAPER_NONE_REPLY = (f"{DISCLOSURE}\n앞에서 보여 드린 것보다 싼 건 못 찾았어요. {BUDGET_Q}\n\n쿠팡 검색: {CP_SEARCH}")
+
+
+@pytest.mark.parametrize(("price", "labels"), [
+    (200_000, ["15만 원 아래", "10만 원 아래"]), (18_900, ["15,000원 아래", "9,500원 아래"]), (20_000, ["15,000원 아래", "1만 원 아래"]),
+    (5_900, ["4,500원 아래", "3,000원 아래"]), (1_234_000, ["95만 원 아래", "60만 원 아래"]), (0, []), (100, [])])
+def test_budget_labels(price, labels) -> None:
+    assert budget_labels(price) == labels
+
+
+def test_budget_labels_are_always_two_lower_values_and_come_back_as_answers() -> None:
+    for price in range(1_000, 2_000_000, 1_370):
+        labels = budget_labels(price)
+        values = [int(x.split("원")[0].replace(",", "").replace("만 ", "0000")) for x in labels]
+        assert len(values) == 2 and price > values[0] > values[1], price
+        assert all(_BUDGET_ANSWER.match(x) and len(x) <= QUICK_LABEL_MAX for x in labels)
+
+
+def test_shown_price_is_the_item_price() -> None:
+    assert shown_price("쌀소면 · 10개 · 지금 약 9,900원(1개에 약 990원), 들어가시면 달라질 수 있어요") == 9_900
+    assert shown_price("전기 포트 · 1.7L · 52,000원") == 52_000 and shown_price("전기 포트 · 1.7L") == 0
+
+
+@pytest.mark.parametrize(("text", "yes"), [
+    ("비싸다", True), ("좀 비싸다", True), ("좀 비싸네요...", True), ("1번은 너무 비싼 것 같아", True), ("부담돼요", True),
+    ("안 비싸네", False), ("비싸지 않은 걸로 찾아줘", False), ("비싸도 괜찮아", False), ("비싼 만년필 찾아줘", False), ("더 싼 거 없어?", False)])
+def test_expensive_words(text, yes) -> None:
+    assert bool(_EXPENSIVE.match(text)) is yes
+    assert ack_text(text) == (ACK_SHORT if yes else QUICK_ACK)              # 이 턴에는 찾지 않으니 "가게 돌아보고 올게요"라고 하지 않는다
+
+
+def test_expensive_gets_two_lower_prices_and_just_cheaper() -> None:
+    h = _Hermes([WEB_REPLY, BUDGET_Q])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        await send("좀 비싸다")
+    _run_clock(h, steps)
+    assert _quick_labels(h.callbacks[1][1]) == ["15,000원 아래", "9,500원 아래", "그냥 더 싼 걸로"]
+
+
+def test_cheaper_not_found_asks_with_prices_of_the_earlier_answer() -> None:
+    h = _Hermes([WEB_REPLY, CHEAPER_NONE_REPLY, "그 값 아래로는 못 찾았어요."])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        await send("더 싼 걸로 찾아줘")
+        clock.t += 40 * 60
+        await send("15,000원 아래")
+    _run_clock(h, steps)
+    # 방금 더 싼 것을 찾아봤으니 "그냥 더 싼 걸로"는 없다
+    assert _quick_labels(h.callbacks[1][1]) == ["15,000원 아래", "9,500원 아래", "쿠팡에서 골랐어요"]
+    note = _notes(h.calls[2])[1]
+    assert "1) 스킨 보디수트" in note and "\"살구색 보디수트 찾아줘\" / \"더 싼 걸로 찾아줘\"" in note and "SKILL 7-a" in note
+    assert "quickReplies" not in h.callbacks[2][1]["template"]
+
+
+def test_expensive_after_30_minutes_carries_the_earlier_candidates() -> None:
+    h = _Hermes([WEB_REPLY, BUDGET_Q, COUPANG_REPLY])
+
+    async def steps(send, clock):
+        await send("살구색 보디수트 찾아줘")
+        clock.t += 40 * 60
+        await send("좀 비싸네")
+        await send("만원 아래")
+    _run_clock(h, steps)
+    note = _notes(h.calls[1])[1]
+    assert "원하는 값을 묻는다" in note and "2) 발레 레오타드" in note
+    assert _quick_labels(h.callbacks[1][1])[0] == "15,000원 아래"
+    assert _notes(h.calls[2]) == []                                         # 이어지는 대화
+
+
+def test_budget_question_without_known_price_or_with_candidates() -> None:
+    assert _quick_labels(kakao_reply_body(BUDGET_Q)) == ["그냥 더 싼 걸로"]
+    # 후보 답에 질문이 잘못 섞여도 "N번으로 할게요"는 남는다
+    assert _quick_labels(kakao_reply_body(f"{WEB_REPLY}\n{BUDGET_Q}", 18_900))[0] == "1번으로 할게요"
