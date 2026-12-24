@@ -420,6 +420,19 @@ def is_coupang_search_link(url: str) -> bool:
     return (parts.hostname or "").rstrip(".") == COUPANG_PARTNERS_HOST and parts.path.startswith("/a/")
 
 
+# 네이버 쇼핑 검색 화면(MCP make_search_links 의 naver_shopping, "https://msearch.shopping.naver.com/search/all?query=…").
+# 상품이 아니라 검색 화면이라 "보기" 대신 "찾아보기"로 쓴다(2026-12-22). MCP NAVER_BUTTON_LINE 의 버튼 이름과 같아야 한다.
+NAVER_SEARCH_LABEL = "네이버에서 찾아보기"
+NAVER_SEARCH_HOST = "msearch.shopping.naver.com"
+
+
+def is_naver_search_link(url: str) -> bool:
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".") == NAVER_SEARCH_HOST
+    except ValueError:
+        return False
+
+
 def _without_disclosure(body: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", body.replace(DISCLOSURE, "")).strip()
 
@@ -519,12 +532,14 @@ def link_buttons(links: list[tuple[str, str | None]]) -> list[dict[str, str]]:
         prefix = f"{number}번 " if number else ""
         if is_coupang_search_link(url):   # 상품이 아니라 쿠팡 검색 화면: "쿠팡에서 찾아보기"
             name = COUPANG_SEARCH_LABEL
+        elif is_naver_search_link(url):
+            name = NAVER_SEARCH_LABEL
         else:
             name = site_name(url, rest)
         key = (prefix, name)
         suffix = f" {seen.count(key) + 1}" if key in seen else ""
         seen.append(key)
-        label = (f"{prefix}{name}{suffix}"[:LABEL_MAX] if name == COUPANG_SEARCH_LABEL
+        label = (f"{prefix}{name}{suffix}"[:LABEL_MAX] if name in (COUPANG_SEARCH_LABEL, NAVER_SEARCH_LABEL)
                  else _fit(name, prefix, suffix))
         buttons.append({"action": "webLink", "label": label, "webLinkUrl": url})
     return buttons

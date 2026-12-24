@@ -67,9 +67,11 @@ def test_place_rules_for_price_first() -> None:
     assert server.NAVER_FIRST_NOTE not in plus                       # 값 순서가 네이버보다 먼저
     only = rules("b", shop_mode="coupang_only", priority="price")
     assert server.PRICE_COUPANG_NOTE in only and server.PRICE_FIRST_NOTE not in only
-    assert rules("c", shop_mode="no_coupang", priority="price") == [server.PRICE_FIRST_NOTE]
+    assert server.NAVER_BUTTON_NOTE in plus and server.NAVER_BUTTON_NOTE not in only      # 네이버 검색 버튼은 쿠팡만인 분만 뺀다
+    assert rules("c", shop_mode="no_coupang", priority="price") == [server.NAVER_BUTTON_NOTE, server.PRICE_FIRST_NOTE]
     same = rules("d", shop_mode="coupang_plus", priority="same")     # 똑같은 게 중요하면 지금 흐름 그대로
-    assert same == [server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.NAVER_FIRST_NOTE, server.SHOP_MODE_NOTE]
+    assert same == [server.COUPANG_SEARCH_FIRST_NOTE, server.COUPANG_PLUS_NOTE, server.NAVER_FIRST_NOTE,
+                    server.NAVER_BUTTON_NOTE, server.SHOP_MODE_NOTE]
 
 
 @pytest.mark.parametrize("mode", ["coupang_plus", "coupang_only"])

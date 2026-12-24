@@ -13,7 +13,7 @@ def _q(url: str, key: str) -> str:
 
 def test_links_round_trip_exact_product_name() -> None:
     r = make_search_links(NAME)
-    assert r["naver_shopping"].startswith("https://m.search.naver.com/search.naver?where=m_shop&query=")
+    assert r["naver_shopping"].startswith("https://msearch.shopping.naver.com/search/all?query=")
     assert _q(r["naver_shopping"], "query") == NAME
     assert " " not in r["naver_shopping"] and "에" not in r["naver_shopping"]  # 공백·한글이 인코딩돼 카톡에서 링크가 끊기지 않는다
 
@@ -30,7 +30,7 @@ def test_special_characters_do_not_break_the_query() -> None:
     r = make_search_links(name)
     assert r["coupang_query"] == name
     assert _q(r["naver_shopping"], "query") == name
-    assert parse_qs(urlsplit(r["naver_shopping"]).query)["where"] == ["m_shop"]  # & 가 파라미터를 쪼개지 않는다
+    assert list(parse_qs(urlsplit(r["naver_shopping"]).query)) == ["query"]  # & 가 파라미터를 쪼개지 않는다
 
 
 def test_whitespace_is_normalized_and_empty_is_rejected() -> None:

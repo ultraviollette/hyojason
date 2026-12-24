@@ -50,3 +50,7 @@ def test_rule_reaches_everyone_and_forbids_promises_and_saving() -> None:
     for words in (server.BUDGET_QUESTION, server.BUDGET_SAME_NONE, server.BUDGET_NONE, "저장하지 않는다", "약속하지 않는다", "후보 전에는"):
         assert words in server.BUDGET_RULE
     assert server.BUDGET_QUESTION in server.CHEAPER_RULE
+
+
+def test_naver_button_is_not_added_when_nothing_is_under_the_price() -> None:
+    assert server.BUDGET_NONE in server.NAVER_BUTTON_NOTE
